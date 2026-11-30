@@ -1,0 +1,120 @@
+% =====================================================================
+\section{Xử lý dữ liệu}\label{chap:processing}
+% =====================================================================
+\src{src/ecomdata/ingestion/, processing/normalize/, processing/batch/, processing/speed/, domain/}
+
+Sau khi dữ liệu đã được thu thập và lưu vào Bronze (Mục~\ref{chap:ingest}, \ref{chap:storage}), hệ thống biến đổi dữ liệu qua hai đường xử lý độc lập.
+Mục này lần theo đường đi của một bản ghi qua chín chặng biến đổi H1--H9: ba chặng thu thập, bốn chặng của tầng xử lý theo lô (batch layer)
+và hai chặng của tầng xử lý tốc độ (speed layer).
+
+\subsection{Luồng dữ liệu đầu--cuối}
+Hình~\ref{fig:fig-2-1-luong-du-lieu} cho thấy toàn bộ chín chặng. Điểm rẽ nhánh duy nhất là Bronze/records: tầng speed đọc bản sao của bản ghi trên Kafka,
+còn tầng batch đọc lại chính các file trong Bronze. Bảng~\ref{tab:hops} nêu thành phần thực hiện, biến đổi chính, độ mịn (grain) của đầu ra và cơ chế
+bảo đảm ghi lại an toàn của từng chặng. Ba chặng thu thập H1--H3 đã được mô tả ở Mục~\ref{chap:ingest}. Các topic Kafka đều mang tiền tố
+\code{marketplace.} (chẳng hạn \code{marketplace.records.v1}); để gọn, mục này và các mục sau viết tắt là \code{records.v1}, \code{observations.v1}.
+
+{\setlength{\figw}{1.2\linewidth}\diagramslot{fig-2-1-luong-du-lieu}
+  {Luồng dữ liệu chi tiết H1--H9}
+  {Thu thập và Bronze ở trên, speed bên trái, batch bên phải. Bronze/records là điểm rẽ nhánh duy nhất: speed đọc bản sao trên Kafka, batch đọc lại chính file. Ghi số chặng H1--H9 trên cạnh.}
+  {Hình 2.1 — \texttt{docs/system/02-luong-du-lieu.md} §2.1 (29 node, 28 cạnh)}
+  {Đường đi của dữ liệu qua chín chặng biến đổi}}
+
+\begin{xltabular}{\linewidth}{@{}L{7mm}L{25mm}L{25mm}Y L{24mm}L{32mm}@{}}
+  \caption{Tóm tắt các chặng biến đổi}\label{tab:hops}\\
+  \toprule
+  \textbf{\#} & \textbf{Từ \ra\ Tới} & \textbf{Thành phần} & \textbf{Biến đổi chính} & \textbf{Grain đầu ra} & \textbf{Khoá, ghi lại an toàn} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{\#} & \textbf{Từ \ra\ Tới} & \textbf{Thành phần} & \textbf{Biến đổi chính} & \textbf{Grain} & \textbf{Khoá, ghi lại an toàn} \\ \midrule
+  \endhead
+  H1 & trang sàn \ra\ Bronze/raw & trình thu thập & không biến đổi; nén gzip, tính SHA-256 cho từng phần phản hồi & một phản hồi HTTP & khoá băm từ nguồn, URL, thời điểm tải và checksum; không ghi đè \\
+  H2 & raw \ra\ Bronze/\allowbreak records & bộ trích xuất & tách mảng sản phẩm và ngữ cảnh trang, bỏ PII, bọc envelope & một dòng nguồn & khoá băm từ raw, loại bản ghi và vị trí; file nén có byte cố định \\
+  H3 & records \ra\ \code{records.v1} & bộ công bố Kafka & chỉ gửi dòng sản phẩm, dạng JSON chuẩn tắc & một bản ghi & ít nhất một lần; chỉ gửi sau khi file đã ghi \\
+  H4 & \code{records.v1} \ra\ \code{observations.v1} & query chuẩn hoá & chuẩn hoá, bỏ dòng quảng cáo, chuyển dòng lỗi vào DLQ & một bản quan sát & khoá sự kiện là khoá bản quan sát \\
+  H5 & \code{observations.v1} \ra\ thay đổi, ES, Redis & query có trạng thái & so với trạng thái của sản phẩm, sinh 0 tới $n$ thay đổi & một thay đổi hoặc một trạng thái & khoá băm từ sản phẩm, bản quan sát, loại và phiên bản luật \\
+  H6 & Bronze/\allowbreak records \ra\ Silver & giai đoạn \code{silver} & khử trùng lặp, chuẩn hoá, tách vùng cách ly, dựng bảng rộng có kiểu & một bản quan sát (giữ quảng cáo, có cờ) & thay nguyên partition ngày \\
+  H7 & Silver \ra\ star \code{dw} & \code{dimensions}, \code{facts} & sinh khoá thay thế, SCD2, tổng hợp theo ngày & theo bus matrix & Delta \code{MERGE} theo khoá; mỗi lượt chạy một version \\
+  H8 & star \ra\ 12 mart & \code{marts} & đọc star tại version vừa dựng, cắt tại \code{as_of}, bỏ quảng cáo, tổng hợp và chấm điểm & 12 grain & thư mục riêng cho mỗi lượt chạy \\
+  H9 & mart \ra\ manifest \ra\ cache \ra\ pointer & \code{quality}, \code{publish}, \code{promote} & kiểm 22 luật, sao 12 mart sang PostgreSQL, thay pointer bằng CAS & không đổi & thay cache trong một giao dịch \\
+  \bottomrule
+\end{xltabular}
+
+Mọi chặng đều có khoá tất định hoặc cơ chế thay thế nguyên khối, nên bất kỳ chặng nào cũng có thể chạy lại mà không sinh bản trùng. Đây là tiền đề
+để hệ thống dùng ngữ nghĩa ``ít nhất một lần'' thay cho ``đúng một lần'' (Mục~\ref{chap:quality}).
+
+\subsection{Tầng batch (H6--H9)}\label{sec:batch}
+Tầng batch chạy theo giờ và gồm bảy giai đoạn (stage), đọc và ghi trực tiếp vào lake. Bốn chặng H6--H9 tương ứng với các nhóm giai đoạn đó.
+
+\subsubsection{H6: từ Bronze/records tới Silver}
+Mỗi lượt chạy batch (run) sở hữu một \emph{cửa sổ ngày} và chỉ thay đúng các partition ngày thuộc cửa sổ đó; Silver không bị cắt tại \code{as_of},
+chỉ các giai đoạn sau mới cắt khi đọc. Cơ sở của quy tắc này được phân tích ở Mục~\ref{sec:contrib-window}.
+Như Hình~\ref{fig:fig-2-2-stage-silver} cho thấy, mỗi bản ghi đi qua hai lớp kiểm tra là envelope và nội dung theo nguồn. Bản ghi không đạt được đưa vào
+bảng vùng cách ly (quarantine) kèm lý do; bản ghi sản phẩm hợp lệ được tách thành bảng chuẩn tắc và bảng rộng.
+
+\diagramslot{fig-2-2-stage-silver}
+  {Xử lý trong stage \texttt{silver} (H6)}
+  {Record đi qua hai cổng kiểm (envelope, rồi \texttt{split\_quarantine}); lỗi ở cả hai cổng đổ về cùng bảng \texttt{quarantine}; \texttt{listing\_row} hợp lệ tách thành hai đầu ra song song (bảng canonical và bảng rộng).}
+  {Hình 2.2 — \texttt{docs/system/02-luong-du-lieu.md} §H6 (11 node)}
+  {Xử lý trong giai đoạn \texttt{silver}}
+
+Giai đoạn này ghi kèm một bản tóm tắt gồm số dòng, số dòng vào vùng cách ly theo lý do và các trường mới xuất hiện mà lược đồ chưa khai báo
+(schema drift). Drift không chặn lượt chạy: trường mới vẫn nằm trong cột payload nguyên văn, chỉ chưa có cột có kiểu riêng.
+
+\subsubsection{H7: từ Silver tới star schema}
+Hai giai đoạn \code{dimensions} và \code{facts} khử trùng lặp bản quan sát (dừng với lỗi nếu hai dòng cùng khoá mà nội dung khác nhau), sinh khoá thay thế
+bằng hàm băm \code{xxhash64}, dựng dimension từ giá trị mới nhất của mỗi thực thể, riêng \code{dim_product_listing} giữ lịch sử theo SCD2 (Mục~\ref{sec:scd2}),
+rồi gắn khoá ngoại cho fact bằng phép nối theo khoảng hiệu lực. Mỗi bảng được ghi bằng lệnh \code{MERGE} của Delta, nên dòng không đổi không bị ghi lại.
+Đầu vào là \emph{toàn bộ} Silver; vì star luôn được dựng từ dữ liệu đầy đủ, việc \code{MERGE} có xoá dòng là đúng.
+
+\subsubsection{H8: từ star schema tới 12 mart}
+Giai đoạn \code{marts} đọc star tại \emph{đúng version Delta mà lượt chạy vừa dựng}, cắt các bản quan sát sau \code{as_of}, loại dòng quảng cáo và kết hợp
+với nhật ký thu thập để tính 12 mart ở Bảng~\ref{tab:marts}. Các luật phân tích dùng trong mart được trình bày ở Mục~\ref{sec:analytics-impl}.
+
+\subsubsection{H9: kiểm tra chất lượng, công bố và đưa vào phục vụ}
+Chặng cuối không đổi dữ liệu mà chỉ đổi \emph{nơi phục vụ}. Như Hình~\ref{fig:fig-2-4-quality-publish-promote} cho thấy, manifest luôn được ghi; chỉ lượt chạy
+qua cổng chất lượng mới được sao vào cache, rồi pointer mới được cập nhật bằng compare-and-swap. Cổng chất lượng được mô tả ở Mục~\ref{chap:quality};
+lý do của thứ tự công bố trước, đưa vào phục vụ sau được phân tích ở Mục~\ref{sec:contrib-window}.
+
+\diagramslot{fig-2-4-quality-publish-promote}
+  {Quality, publish, promote (H9)}
+  {Manifest luôn được ghi; chỉ run PASS mới đi tới cache; cache được thay trong một transaction, sau đó pointer mới được promote bằng compare-and-swap.}
+  {Hình 2.4 — \texttt{docs/system/02-luong-du-lieu.md} §H9 (10 node)}
+  {Từ mart tới pointer: lake giữ mọi lượt chạy, PostgreSQL chỉ giữ lượt chạy đang được phục vụ}
+
+\subsection{Tầng speed (H4--H5)}\label{sec:speed}
+Tầng speed gồm hai truy vấn Spark Structured Streaming chạy trong cùng một tiến trình, nối nhau qua topic \code{observations.v1}
+(Hình~\ref{fig:fig-3-2-speed-queries}); cấu hình chi tiết ở Bảng~\ref{tab:speed-queries} (Phụ lục~\ref{app:details}).
+
+\diagramslot{fig-3-2-speed-queries}
+  {Hai query của speed layer}
+  {Query normalizer biến \texttt{records.v1} thành \texttt{observations.v1} (lỗi vào DLQ, quảng cáo bị bỏ); query có trạng thái kiểm hợp đồng, so với \texttt{OfferState} theo \texttt{offer\_id} rồi ghi các sink theo thứ tự Kafka \ra\ ES \ra\ Redis \ra\ audit.}
+  {Hình 3.2 — \texttt{docs/system/03-xu-ly-trong-tang.md} §3.4 (17 node)}
+  {Hai truy vấn của tầng speed}
+
+Ở chặng H4, truy vấn chuẩn hoá dùng \emph{chính} bộ chuẩn hoá của chặng H6, loại dòng quảng cáo và đưa dòng lỗi vào hàng đợi lỗi.
+Ở chặng H5, sự kiện sai hợp đồng dữ liệu được chuyển vào hàng đợi lỗi thay vì làm dừng truy vấn; sự kiện hợp lệ được nhóm theo sản phẩm niêm yết (offer)
+và so với trạng thái đang lưu: sự kiện trùng khoá bị bỏ qua, sự kiện cũ hơn được đánh dấu đến muộn, còn sự kiện mới cập nhật trạng thái và sinh từ 0
+tới $n$ thay đổi theo các luật ở Bảng~\ref{tab:change-rules}.
+
+\begin{xltabular}{\linewidth}{@{}L{40mm}Y L{30mm}@{}}
+  \caption{Luật phát hiện thay đổi (phiên bản \texttt{speed-rules.v1})}\label{tab:change-rules}\\
+  \toprule
+  \textbf{Loại} & \textbf{Điều kiện} & \textbf{Trường liên quan} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Loại} & \textbf{Điều kiện} & \textbf{Trường liên quan} \\ \midrule
+  \endhead
+  \code{NEW_OFFER} & sản phẩm chưa có trạng thái & không có \\
+  \code{PRICE_CHANGED} & giá hiện tại thay đổi & giá hiện tại \\
+  \code{LARGE_PRICE_DROP} & giá giảm, đồng thời mức giảm $\ge$ 100.000 hoặc tỉ lệ giảm so với giá cũ $\ge 20\,\%$ & giá hiện tại \\
+  \code{RATING_CHANGED} & điểm đánh giá hoặc số lượt đánh giá thay đổi & đánh giá \\
+  \code{COUNTER_CHANGED} & số nhận xét hoặc số đã bán thay đổi & bộ đếm hiển thị \\
+  \code{AVAILABILITY_CHANGED} & tình trạng còn hàng thay đổi, cả hai giá trị đều đã xác định & tình trạng còn hàng \\
+  \code{OFFER_STALE} & 6 giờ không thấy sản phẩm và chưa phát cảnh báo lần nào & không có \\
+  \bottomrule
+\end{xltabular}
+
+Một bản quan sát có thể sinh nhiều thay đổi; chẳng hạn, một lần giảm giá lớn sinh đồng thời \code{PRICE_CHANGED} và \code{LARGE_PRICE_DROP}.
+\code{OFFER_STALE} chỉ cho biết sản phẩm chưa được quan sát lại trong 6 giờ, không có nghĩa sản phẩm đã ngừng bán. Các thay đổi được ghi lần lượt vào Kafka,
+Elasticsearch, Redis và bảng nhật ký (Bảng~\ref{tab:speed-sinks}, Phụ lục~\ref{app:details}). Khi một micro-batch lỗi, Spark chạy lại từ checkpoint;
+micro-batch đã ghi nhận thành công được bỏ qua, và vì mọi khoá ghi đều tất định nên việc chạy lại không sinh bản trùng.

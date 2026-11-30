@@ -1,0 +1,96 @@
+// Schema audit của PostgreSQL (trạng thái vận hành), cho Hình fig-3-6-er-audit của báo cáo.
+// Nguồn: scripts/init_postgres.sql (đã gộp các ALTER TABLE). Chỉ giữ khoá và các cột trạng thái chính;
+// không vẽ marketplace_speed_batch và marketplace_stream_progress (số đo speed, không quan hệ với bảng nào).
+// Hai FOREIGN KEY thật: crawl_request_attempt -> crawl_run, crawl_request_attempt -> crawl_frontier.
+// Ref tên "logical_*": run_id cùng nghĩa nhưng DDL không khai báo FOREIGN KEY (vẽ nét đứt).
+// Dán vào https://dbdiagram.io/d để xem; vẽ ra PDF: node er-dbml.mjs audit
+
+Project audit {
+  database_type: 'PostgreSQL'
+}
+
+TableGroup crawl {
+  audit.crawl_frontier
+  audit.crawl_source_state
+  audit.crawl_request_attempt
+  audit.crawl_run
+}
+
+TableGroup batch {
+  audit.marketplace_batch_run
+  audit.marketplace_quality_result
+  audit.marketplace_cache_version
+}
+
+Table audit.crawl_frontier [headercolor: #00838f] {
+  task_id varchar(80) [pk]
+  marketplace_code varchar(32)
+  target text
+  resource_type varchar(32)
+  tier varchar(16)
+  scheduled_for timestamptz
+  status varchar(16)
+  attempts int
+  lease_owner varchar(128)
+  lease_expires_at timestamptz
+}
+
+Table audit.crawl_source_state [headercolor: #00838f] {
+  marketplace_code varchar(32) [pk]
+  consecutive_failures int
+  opened_until timestamptz
+}
+
+Table audit.crawl_run [headercolor: #00838f] {
+  crawl_run_id varchar(128) [pk]
+  marketplace_id varchar(128)
+  started_at timestamptz
+  completed_at timestamptz
+  status varchar(16)
+  adapter_version varchar(64)
+}
+
+Table audit.crawl_request_attempt [headercolor: #00838f] {
+  attempt_id bigserial [pk]
+  crawl_run_id varchar(128) [ref: > audit.crawl_run.crawl_run_id]
+  task_id varchar(80) [ref: > audit.crawl_frontier.task_id]
+  attempt_number int
+  status varchar(16)
+  http_status int
+  error_kind varchar(32)
+  raw_artifact_id varchar(80)
+  raw_uri text
+}
+
+Table audit.marketplace_batch_run [headercolor: #2e7d32] {
+  run_id varchar(64) [pk]
+  as_of timestamptz
+  status varchar(16)
+  last_completed_status varchar(16)
+  quality_status varchar(16)
+  expected_current_run_id varchar(64)
+  manifest_uri text
+  cache_published boolean
+}
+
+Table audit.marketplace_quality_result [headercolor: #2e7d32] {
+  run_id varchar(64)
+  check_name varchar(64)
+  severity varchar(16)
+  status varchar(8)
+  rule_version varchar(64)
+  indexes {
+    (run_id, check_name) [pk]
+  }
+}
+
+Table audit.marketplace_cache_version [headercolor: #2e7d32] {
+  singleton boolean [pk]
+  run_id varchar(64)
+  published_at timestamptz
+  quality_rule_version varchar(64)
+  manifest_uri text
+}
+
+Ref logical_quality_run: audit.marketplace_quality_result.run_id > audit.marketplace_batch_run.run_id
+Ref logical_cache_run: audit.marketplace_cache_version.run_id > audit.marketplace_batch_run.run_id

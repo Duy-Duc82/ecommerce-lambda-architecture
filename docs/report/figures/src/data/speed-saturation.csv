@@ -1,0 +1,5 @@
+step,saturated_rows_per_second,k3000_duration_p50_ms,bench_file
+Ban đầu,181,12656,speed-cost-k-1-10-100-1000-3000-20261005T041759Z.json
++ Kafka bất đồng bộ,347,8291,speed-cost-k-1-10-100-1000-3000-20261005T053201Z.json
++ Redis,396,7232,speed-cost-k-1-10-100-1000-3000-20261005T055038Z.json
++ giữ client,440,7030,speed-cost-k-1-10-100-1000-3000-20261005T055847Z.json

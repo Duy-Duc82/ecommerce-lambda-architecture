@@ -1,0 +1,40 @@
+% ---------------------------------------------------------------------
+%  Danh mục từ viết tắt và thuật ngữ
+% ---------------------------------------------------------------------
+\chapter*{Danh mục từ viết tắt và thuật ngữ}
+\addcontentsline{toc}{chapter}{Danh mục từ viết tắt và thuật ngữ}
+\markboth{Từ viết tắt và thuật ngữ}{}
+
+\begin{xltabular}{\linewidth}{@{}L{30mm}L{62mm}Y@{}}
+  \caption{Từ viết tắt}\label{tab:acronyms}\\
+  \toprule
+  \textbf{Viết tắt} & \textbf{Tiếng Anh} & \textbf{Nghĩa} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Viết tắt} & \textbf{Tiếng Anh} & \textbf{Nghĩa} \\ \midrule
+  \endhead
+  ACID & Atomicity, Consistency, Isolation, Durability & tính chất giao dịch của bảng Delta \\
+  ADR & Architecture Decision Record & bản ghi quyết định kiến trúc \\
+  API & Application Programming Interface & giao diện lập trình \\
+  BI & Business Intelligence & công cụ báo cáo, dashboard \\
+  CAS & Compare-And-Swap & ghi có điều kiện, dùng khi promote \\
+  CI & Continuous Integration & tích hợp liên tục \\
+  DAG & Directed Acyclic Graph & đồ thị công việc của Airflow \\
+  DLQ & Dead-Letter Queue & hàng đợi bản tin lỗi \\
+  DW & Data Warehouse & kho dữ liệu (ở đây: star schema \code{dw}) \\
+  ELT & Extract, Load, Transform & lưu nguyên bản trước, biến đổi sau \\
+  ES & Elasticsearch & kho tìm kiếm phục vụ speed layer \\
+  FR & Functional Requirement & yêu cầu chức năng \\
+  IQR & Interquartile Range & khoảng tứ phân vị \\
+  MAD & Median Absolute Deviation & độ lệch tuyệt đối trung vị \\
+  ML & Machine Learning & học máy \\
+  NFR & Non-Functional Requirement & yêu cầu phi chức năng \\
+  PII & Personally Identifiable Information & dữ liệu định danh cá nhân \\
+  SCD2 & Slowly Changing Dimension Type 2 & dimension giữ lịch sử bằng nhiều version \\
+  SLO & Service Level Objective & mục tiêu mức dịch vụ \\
+  UC & Use Case & ca sử dụng \\
+  UTC & Coordinated Universal Time & giờ quốc tế, múi giờ của mọi mốc thời gian dữ liệu \\
+  \bottomrule
+\end{xltabular}
+
+\input{chapters/front/_glossary}

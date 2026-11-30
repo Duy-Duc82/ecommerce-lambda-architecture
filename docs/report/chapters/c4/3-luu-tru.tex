@@ -1,0 +1,164 @@
+% =====================================================================
+\section{Lưu trữ và mô hình dữ liệu}\label{chap:storage}
+% =====================================================================
+\src{src/ecomdata/domain/ (records, observations, identity, datasets), processing/normalize/, processing/batch/, docs/model/}
+
+Mục này mô tả cách dữ liệu được tổ chức ở từng tầng theo thứ tự dữ liệu đi qua: Bronze giữ nguyên bản, Kafka mang bản sao cho
+tầng speed, Silver chuẩn hoá, và Gold gồm star schema dùng chung cùng các mart của từng lượt chạy.
+
+\subsection{Tầng Bronze}\label{sec:bronze}
+Tầng Bronze nằm trong bucket \code{ecommerce-bronze} và gồm ba vùng: raw giữ phản hồi HTTP nguyên vẹn, records giữ từng dòng nguồn
+đã tách, và crawl\_audit giữ kết quả các lượt thu thập. Cả ba vùng được phân vùng theo ngày quan sát và giờ:
+
+\begin{verbatim}
+ecommerce-bronze/marketplace/raw/marketplace=tiki/observed_date=2026-11-14/hour=03/
+    crawl_run_id=crawl_run_.../raw_artifact_id=raw_.../
+        part-0.bin.gz
+        metadata.json          # marketplace-raw-artifact-metadata.v2
+ecommerce-bronze/marketplace/records/source=tiki/observed_date=2026-11-14/hour=03/
+    raw_artifact_id=raw_....jsonl.gz   # một file mỗi raw artifact
+ecommerce-bronze/marketplace/crawl_audit/observed_date=.../hour=.../
+    crawl_run_id=....jsonl.gz  # một file mỗi crawl run
+\end{verbatim}
+
+Đường dẫn được xác định hoàn toàn từ các khoá tất định, nên ghi lại cùng một dữ liệu luôn cho cùng một tệp (quy tắc ghi chi tiết
+ở Bảng~\ref{tab:bronze-rules}, Phụ lục~\ref{app:details}). Ranh giới giữa thu thập và xử lý là envelope có phiên bản
+\code{marketplace-record.v1}, bọc nguyên văn từng dòng nguồn mà chưa đổi tên hay ép kiểu trường nào (danh sách trường ở
+Bảng~\ref{tab:record-envelope}); vai trò của envelope trong mô hình ELT được phân tích ở Mục~\ref{sec:contrib-elt}.
+
+\subsection{Kafka}\label{sec:kafka}
+Kafka có 5 topic, mỗi topic 3 partition, khoá theo sản phẩm niêm yết để giữ thứ tự bản tin của từng sản phẩm (danh mục topic ở
+Bảng~\ref{tab:topics}). Producer dùng \code{acks=all} và chỉ một yêu cầu đang chờ trên mỗi kết nối, bảo đảm giao ít nhất một lần;
+tính đúng dựa vào định danh tất định và ghi lặp lại an toàn ở phía nhận chứ không vào cơ chế xử lý đúng một lần. Vì Kafka không phải bản lưu,
+mất toàn bộ Kafka không ảnh hưởng tầng batch; tầng speed được khởi động lại với checkpoint mới và trạng thái phục vụ được nạp lại từ các lượt
+thu thập tiếp theo.
+
+\subsection{Tầng Silver}\label{sec:silver}
+Tầng Silver chuyển dữ liệu nguyên bản thành các bảng Delta có kiểu, phân vùng theo nguồn và ngày quan sát, gồm bốn nhóm bảng
+(Bảng~\ref{tab:silver-tables}).
+
+\begin{xltabular}{\linewidth}{@{}L{42mm}Y@{}}
+  \caption{Các bảng của tầng Silver (Delta, phân vùng theo \texttt{source\_code} và \texttt{observed\_date})}\label{tab:silver-tables}\\
+  \toprule
+  \textbf{Bảng} & \textbf{Nội dung} \\
+  \midrule
+  \code{offer_observations_v2} & Các bản quan sát hợp lệ với 53 cột chuẩn tắc, gồm cả dòng quảng cáo (được đánh dấu bằng cờ \code{is_advertisement}) \\
+  \code{tiki_listing_wide}, \code{lazada_listing_wide} & Bảng rộng giữ mọi trường đã khai báo của từng nguồn, kèm bản JSON đầy đủ của payload \\
+  \code{page_context} & Ngữ cảnh của trang danh mục: bộ lọc, phân trang, đường dẫn danh mục \\
+  \code{quarantine} & Vùng cách ly (quarantine) giữ các dòng không hợp lệ kèm lý do \\
+  \bottomrule
+\end{xltabular}
+
+Bảng \code{offer_observations_v2} là đầu vào chính của tầng Gold; ánh xạ từ trường của Tiki sang cột chuẩn tắc ở Bảng~\ref{tab:tiki-mapping}
+(Phụ lục~\ref{app:details}). Dòng không hợp lệ không bị bỏ đi mà được chuyển vào vùng cách ly cùng lý do đầu tiên khớp (thiếu mã listing,
+trùng lặp trên cùng trang, thiếu tiêu đề, thiếu hoặc sai giá, thiếu thời điểm tải, thiếu thông tin truy vết, envelope sai phiên bản hoặc nguồn
+chưa đăng ký), nhờ đó bằng chứng điều tra không bị mất.
+
+\subsection{Tầng Gold: star schema}\label{sec:star}
+Phần thứ nhất của tầng Gold là star schema \code{dw}~\cite{kimball2013dwt}, dùng chung cho mọi lượt chạy, gồm 7 dimension, 1 bridge và
+6 fact (14 bảng Delta, fact phân vùng theo khoá ngày). Khoá thay thế là mã băm \code{xxhash64} của khoá tự nhiên; khi một thành phần khoá
+bị thiếu, khoá nhận giá trị $-1$ ứng với dòng ``thành viên không xác định'' có ở mọi dimension, nên khoá ngoại của fact luôn trỏ được.
+Hình~\ref{fig:fig-2-3-star-schema} trình bày star quanh fact chi tiết nhất, nối với cả 7 dimension; Hình~\ref{fig:fig-2-3b-fact-constellation}
+trình bày năm fact còn lại, mỗi fact chỉ nối với các dimension phù hợp với hạt của nó.
+
+\diagramslot{fig-2-3-star-schema}
+  {Star quanh \texttt{fact\_offer\_observation}}
+  {\texttt{fact\_offer\_observation} ở giữa nối với cả 7 dimension: dimension dùng chung bên trái, dimension sản phẩm bên phải; \texttt{dim\_category} có bridge tổ tiên/hậu duệ riêng.}
+  {\texttt{figures/src/er/star-schema.dbml} (hình \texttt{star-schema} trong \texttt{er-dbml.mjs})}
+  {Star schema rút gọn của tầng Gold quanh fact quan sát sản phẩm}
+
+\diagramslot{fig-2-3b-fact-constellation}
+  {Chòm fact còn lại}
+  {Năm fact (chỉ khoá) ở hai bên, các dimension (chỉ khoá chính) ở cột giữa; fact theo sản phẩm bên trái, fact theo trang danh mục bên phải.}
+  {\texttt{figures/src/er/star-schema.dbml} (hình \texttt{fact-constellation} trong \texttt{er-dbml.mjs})}
+  {Năm fact còn lại của tầng Gold và các dimension mà chúng tham chiếu}
+
+\subsubsection{Dimension}
+Bảng~\ref{tab:dims} mô tả khoá tự nhiên, cách giữ lịch sử và cách dựng của từng dimension. Phần lớn dimension giữ giá trị mới nhất
+(SCD1); riêng dimension sản phẩm niêm yết giữ lịch sử theo SCD2 (Mục~\ref{sec:scd2}).
+
+\begin{xltabular}{\linewidth}{@{}L{38mm}L{32mm}L{20mm}Y@{}}
+  \caption{Dimension và bridge}\label{tab:dims}\\
+  \toprule
+  \textbf{Bảng} & \textbf{Khoá tự nhiên} & \textbf{Lịch sử} & \textbf{Cách dựng} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Bảng} & \textbf{Khoá tự nhiên} & \textbf{Lịch sử} & \textbf{Cách dựng} \\ \midrule
+  \endhead
+  \code{dim_date} & ngày & tĩnh & Từ 01/01/2019 tới 31/12/2030; đánh dấu các ngày đôi (ngày trùng tháng, như 11/11) và ngày lễ Việt Nam, gồm Tết âm lịch và Giỗ Tổ \\
+  \code{dim_marketplace} & mã sàn & SCD1 & Các mã sàn đã xuất hiện, kèm thuộc tính từ danh mục nguồn \\
+  \code{dim_seller} & mã người bán & SCD1 & Giá trị mới nhất có mặt của từng thuộc tính \\
+  \code{dim_brand} & (sàn, mã thương hiệu) & SCD1 & Chỉ tạo dòng khi có mã thương hiệu \\
+  \code{dim_category} & (sàn, mã danh mục) & SCD1, dựng lại & Tách đường dẫn danh mục thành các cấp; khi một danh mục có nhiều cha, ưu tiên ngữ cảnh trang, rồi lần thấy mới nhất, rồi thứ tự chuỗi của đường dẫn để kết quả tất định; danh mục đã được yêu cầu nhưng chưa thấy sản phẩm trở thành thành viên suy diễn \\
+  \code{bridge_category_ancestry} & (tổ tiên, hậu duệ) & dựng lại & Bao đóng bắc cầu của quan hệ cha--con, gồm cả chính danh mục ở độ sâu 0 \\
+  \code{dim_product_listing} & (offer, thời điểm hiệu lực) & \textbf{SCD2} & Mục~\ref{sec:scd2} \\
+  \code{dim_listing_flags} & 9 cờ & tĩnh & Sinh đủ mọi tổ hợp cờ (junk dimension) \\
+  \bottomrule
+\end{xltabular}
+
+\subsubsection{SCD2 của dimension sản phẩm niêm yết}\label{sec:scd2}
+Phân tích theo ngày cần thấy đúng mô tả của sản phẩm tại thời điểm đó, nên \code{dim_product_listing} giữ lịch sử theo SCD2 trên bốn thuộc tính:
+tiêu đề, thương hiệu, danh mục và người bán; các thuộc tính còn lại được xử lý theo SCD1 và ghi lên mọi phiên bản (Hình~\ref{fig:fig-3-3-scd2-listing}).
+Chẳng hạn, nếu một sản phẩm đổi tiêu đề vào ngày 12/11, fact ngày 10/11 trỏ tới phiên bản thứ nhất, còn fact ngày 13/11 trỏ tới phiên bản thứ hai.
+Phiên bản hết hiệu lực khi phiên bản kế tiếp bắt đầu (phiên bản hiện hành kết thúc ở 31/12/9999); khoá thay thế là mã băm của mã sản phẩm và thời
+điểm bắt đầu hiệu lực nên luôn tất định. Cổng chất lượng kiểm tra mỗi sản phẩm có đúng một phiên bản hiện hành và các khoảng hiệu lực nối liền nhau.
+
+\diagramslot{fig-3-3-scd2-listing}
+  {Dựng SCD2 cho \texttt{dim\_product\_listing}}
+  {Version mới chỉ mở khi một trong bốn thuộc tính SCD2 đổi; thuộc tính SCD1 được ghi đè lên mọi version; khoá thay thế tất định theo (\texttt{offer\_id}, \texttt{valid\_from}).}
+  {Hình 3.3 — \texttt{docs/system/03-xu-ly-trong-tang.md} §3.6}
+  {Quy trình dựng SCD2 cho dimension sản phẩm niêm yết}
+
+\subsubsection{Fact và bus matrix}
+Sáu bảng fact ứng với sáu hạt dữ liệu khác nhau; Bảng~\ref{tab:bus-matrix} cho biết mỗi fact nối với những dimension nào.
+
+\begin{xltabular}{\linewidth}{@{}Y C{9mm}C{13mm}C{12mm}C{10mm}C{11mm}C{16mm}C{9mm}@{}}
+  \caption{Bus matrix giữa fact và dimension}\label{tab:bus-matrix}\\
+  \toprule
+  \textbf{Fact (hạt)} & \textbf{date} & \textbf{market} & \textbf{listing} & \textbf{seller} & \textbf{brand} & \textbf{category} & \textbf{flags} \\
+  \midrule
+  \code{fact_offer_observation} (một lần thấy sản phẩm) & \cmark & \cmark & \cmark & \cmark & \cmark & listing + trang & \cmark \\
+  \code{fact_price_snapshot_daily} (sản phẩm $\times$ ngày $\times$ tiền tệ, không quảng cáo) & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark \\
+  \code{fact_price_change} (lần thấy có giá khác lần trước) & \cmark & \cmark & \cmark & \cmark & \cmark & \cmark & \\
+  \code{fact_counter_daily} (sản phẩm $\times$ ngày $\times$ bộ đếm) & \cmark & \cmark & \cmark & & & & \\
+  \code{fact_category_page_daily} (trang danh mục $\times$ ngày $\times$ tiền tệ) & \cmark & \cmark & & & & trang & \\
+  \code{fact_crawl_attempt} (một lần thử HTTP) & \cmark & \cmark & & & & trang & \\
+  \bottomrule
+\end{xltabular}
+
+Hai fact có logic cần lưu ý. \code{fact_price_snapshot_daily} lấy giá mở và giá đóng của ngày theo thứ tự thời điểm quan sát, tính tỉ lệ thời gian
+còn hàng và chỉ xét dòng không phải quảng cáo. \code{fact_price_change} so mỗi lần thấy với lần thấy trước của cùng sản phẩm và coi một lần giảm là
+giảm lớn khi giảm từ 100.000 trở lên hoặc từ 20\,\% trở lên trong cùng tiền tệ, đúng ngưỡng của tầng speed. \code{fact_counter_daily} dùng bộ phân loại
+bước chuyển định nghĩa ở Mục~\ref{sec:analytics}; \code{fact_crawl_attempt} có khoá tất định nên cho cùng kết quả dù dựng từ PostgreSQL hay từ lake.
+
+\subsection{Tầng Gold: mart theo lượt chạy}\label{sec:marts}
+Phần thứ hai của tầng Gold là 12 mart, dựng riêng cho từng lượt chạy trong thư mục của lượt chạy đó và đều được công bố sang các bảng
+\code{cache.marketplace_<mart>} của PostgreSQL. Bảng~\ref{tab:marts} liệt kê hạt và phép biến đổi của từng mart.
+
+\begin{xltabular}{\linewidth}{@{}C{6mm}L{44mm}L{34mm}Y@{}}
+  \caption{Danh mục 12 mart}\label{tab:marts}\\
+  \toprule
+  \textbf{\#} & \textbf{Mart} & \textbf{Hạt} & \textbf{Biến đổi} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{\#} & \textbf{Mart} & \textbf{Hạt} & \textbf{Biến đổi} \\ \midrule
+  \endhead
+  1 & \code{offer_current} & sản phẩm & Lần thấy mới nhất; thời điểm thấy lần đầu \\
+  2 & \code{seller_current} & người bán $\times$ sàn & Lần thấy đầu và cuối, số sản phẩm khác nhau \\
+  3 & \code{offer_price_history_daily} & sản phẩm $\times$ ngày $\times$ tiền tệ & Giá đầu và cuối ngày, giá nhỏ nhất, lớn nhất, trung bình, số bản quan sát, số mức giá khác nhau \\
+  4 & \code{offer_change_daily} & sản phẩm $\times$ ngày $\times$ tiền tệ & So với lần thấy trước để đếm số lần đổi giá, giảm, tăng, đổi điểm đánh giá, đổi bộ đếm, đổi tình trạng còn hàng \\
+  5 & \code{offer_freshness} & sản phẩm & Tuổi dữ liệu tại \code{as_of}, phân thành \code{FRESH} ($\le$ 6 h), \code{STALE} hoặc \code{FUTURE} \\
+  6 & \code{category_price_daily} & danh mục $\times$ ngày $\times$ tiền tệ & Giá nhỏ nhất, p25, trung vị, p75, lớn nhất, trung bình; danh mục thiếu được gán \code{__UNKNOWN__} \\
+  7 & \code{source_coverage_daily} & sàn $\times$ ngày & So số sản phẩm đủ điều kiện với số thực sự được thấy, ghép số dòng phân tích được và bị loại từ audit thu thập \\
+  8 & \code{crawl_reliability_daily} & sàn $\times$ ngày gửi yêu cầu & Tính từ audit thu thập: tỉ lệ thành công, độ trễ p95, số lỗi theo 5 loại \\
+  9 & \code{counter_delta_daily} & sản phẩm $\times$ ngày $\times$ bộ đếm & Phân loại bước chuyển, giữ cả delta thô lẫn delta hợp lệ, tốc độ thay đổi theo giờ \\
+  10 & \code{price_anomaly_daily} & sản phẩm $\times$ ngày $\times$ tiền tệ & Từ mart 3: điểm z bền vững hoặc rào IQR so với 14 ngày trước \\
+  11 & \code{discount_credibility_daily} & sản phẩm $\times$ ngày $\times$ tiền tệ & Từ mart 3: 5 luật so với 30 ngày trước, điểm luật, trạng thái, thứ hạng Isolation Forest \\
+  12 & \code{discount_daily} & danh mục $\times$ ngày $\times$ tiền tệ & Tỉ lệ sản phẩm có giảm giá, phân vị mức giảm, số vượt trần, số dòng \code{QUESTIONABLE} và \code{SUSPECT} \\
+  \bottomrule
+\end{xltabular}
+
+Các mart chia thành ba nhóm theo câu hỏi nghiệp vụ ở Bảng~\ref{tab:bq}: các mart 1, 2, 3, 4, 6 và 9 mô tả catalog và giá theo sản phẩm, người bán và
+danh mục (BQ1); các mart 10, 11 và 12 nhận diện biến động bất thường, bổ sung cho các thay đổi gần thời gian thực của tầng speed (BQ2); các mart 5, 7 và 8
+phục vụ quản trị, cho biết độ tươi, độ phủ và độ tin cậy của việc thu thập (BQ3). Hạt dữ liệu qua từng tầng và vai trò của các schema trong PostgreSQL
+được tổng hợp ở Bảng~\ref{tab:grain} và Bảng~\ref{tab:pg-schemas} (Phụ lục~\ref{app:details}).

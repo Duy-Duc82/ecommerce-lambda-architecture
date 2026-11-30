@@ -1,0 +1,132 @@
+% =====================================================================
+\chapter{Các giải pháp và đóng góp nổi bật}\label{chap:contrib}
+% =====================================================================
+Chương~\ref{chap:eval} đã đánh giá hệ thống như một tổng thể. Chương này đi sâu vào bốn vấn đề kỹ thuật khó nhất nảy sinh trong quá trình xây dựng hệ thống:
+bảo toàn dữ liệu gốc khi thu thập, bảo đảm tính đúng của tầng batch khi chạy lại, nâng thông lượng của tầng speed, và lập lịch thu thập có trách nhiệm.
+Chương~\ref{chap:design} chỉ mô tả các cơ chế này ở mức thiết kế; phân tích chi tiết được đặt tại đây. Mỗi mục được trình bày theo cùng một khung gồm vấn đề, giải pháp và kết quả; kết quả được nêu bằng số đo trước và sau khi áp dụng
+giải pháp khi có thể.
+
+% ---------------------------------------------------------------------
+\section{Thu thập ELT ``raw-first'': không mất dữ liệu gốc}\label{sec:contrib-elt}
+% ---------------------------------------------------------------------
+\textbf{Vấn đề.} Phiên bản đầu của pipeline chuẩn hoá dữ liệu ngay khi thu thập: trình thu thập (crawler) chọn trường và đổi kiểu dữ liệu trước khi lưu.
+Mỗi sản phẩm trên Tiki có khoảng 133 trường lá trong đối tượng JSON nhúng, nhưng pipeline chỉ giữ lại khoảng 17 trường. Cách làm này dẫn tới ba hệ quả.
+Thứ nhất, khi một chỉ số mới cần tới trường đã bị bỏ, dữ liệu phải được thu thập lại từ đầu, trong khi lịch sử giá đã qua thì không thể thu thập lại.
+Thứ hai, khi sàn thay đổi cấu trúc trang khiến bộ phân tích cú pháp (parser) cho kết quả sai, dữ liệu của khoảng thời gian đó bị mất hẳn.
+Thứ ba, các trang lỗi 4xx và 5xx không để lại bằng chứng nào phục vụ điều tra.
+
+\textbf{Giải pháp.} Đồ án chuyển pipeline sang mô hình ELT với ba nguyên tắc. Trước hết, trình thu thập chỉ còn hai nhiệm vụ là tải trang và tìm mảng sản phẩm
+trong trang; mỗi phần tử được bọc nguyên vẹn trong một envelope có phiên bản (\code{marketplace-record.v1}) gồm nguồn, thời điểm, khoá, checksum của phản hồi gốc
+và payload nguyên văn, trừ các trường dữ liệu cá nhân đã khai báo. Mọi bước chuẩn hoá được chuyển sang Spark. Tiếp theo, thứ tự ghi được cố định: phản hồi gốc
+được ghi \textbf{trước tiên}, kể cả trước khi kiểm tra mã trạng thái HTTP; sau đó là các bản ghi; cuối cùng mới tới việc gửi bản tin vào Kafka. Nhờ thứ tự này,
+không tầng nào phía sau có dữ liệu mà tầng phía trước không có. Cuối cùng, khi parser được sửa, lệnh \code{reparse} chạy lại bước trích xuất trên các phản hồi
+đã lưu, và DAG \code{marketplace_reprocess} dựng lại Silver, star schema và mart từ tầng Bronze.
+
+\textbf{Kết quả.} Hệ thống giữ được toàn bộ khoảng 133 trường của mỗi sản phẩm, so với 17 trường trước đây. Diễn tập D7 (Bảng~\ref{tab:drills}) mô phỏng việc
+cấu trúc trang thay đổi: lượt thu thập kết thúc với lỗi \code{PARSE_ERROR}, nhưng phản hồi gốc vẫn nằm trong Bronze, circuit breaker không mở và lệnh
+\code{reparse} không ghi dữ liệu sai. Đánh đổi của cách tiếp cận này là dung lượng lưu trữ, khoảng 460 MB Bronze cho 6 giờ thu thập Tiki; mức tăng này được
+kiểm soát bằng việc dọn các phản hồi cũ hằng tuần (Mục~\ref{chap:ops}).
+
+% ---------------------------------------------------------------------
+\section{Lượt chạy sở hữu cửa sổ ngày và star schema đã chứng nhận}\label{sec:contrib-window}
+% ---------------------------------------------------------------------
+\textbf{Vấn đề.} Phân tích phiên bản trước của tầng batch cho thấy bốn lỗi khiến kết quả sai lệch khi một lượt chạy batch (run) được chạy lại hoặc chạy bù.
+Lỗi thứ nhất nằm ở giai đoạn dựng star schema: giai đoạn này cắt Silver tại mốc \code{as_of} của lượt chạy, trong khi lệnh \code{MERGE} xoá mọi dòng không
+có trong nguồn, nên một lượt chạy có \code{as_of} cũ sẽ xoá mất phần star schema mà các lượt chạy mới hơn đã bổ sung. Lỗi thứ hai tương tự ở giai đoạn
+\code{silver}: dữ liệu được lọc theo \code{as_of} rồi ghi đè, có bảng bị ghi đè toàn bộ, khiến một lượt chạy cũ làm Silver ngắn đi. Lỗi thứ ba đến từ định dạng
+mặc định là Parquet, vốn không hỗ trợ \code{MERGE}, không có phiên bản và không ghi nguyên tử. Lỗi thứ tư là star schema được ghi trước cổng chất lượng, còn
+cổng chất lượng lại không kiểm tra star schema, nên một lượt chạy hỏng vẫn để lại star schema đã bị thay đổi cho lượt chạy sau đọc.
+
+\textbf{Giải pháp.} Bốn lỗi trên được khắc phục bằng bốn thay đổi bổ trợ nhau. Thay đổi đầu tiên là cơ chế \textbf{cửa sổ ngày}: mỗi lượt chạy sở hữu một tập
+ngày \code{observed_date}, gồm ngày của \code{as_of} và \code{late_days} ngày trước đó. Giai đoạn \code{silver} đọc \emph{toàn bộ} bản ghi của các ngày này
+và chỉ thay thế đúng các partition tương ứng; mốc \code{as_of} chỉ được dùng để cắt dữ liệu khi đọc (ở mart và cổng chất lượng), không dùng khi ghi. Vì
+star schema phản ánh toàn bộ những gì Silver đang có, lệnh \code{MERGE} có xoá trở nên đúng về ngữ nghĩa. Thay đổi thứ hai là \textbf{bắt buộc dùng Delta}
+cho star schema. Thay đổi thứ ba là \textbf{star schema đã chứng nhận}: cổng chất lượng kiểm tra thêm bốn luật trên star schema, gồm 44 tham chiếu khoá ngoại,
+tính duy nhất của khoá thay thế, tính nhất quán của các phiên bản SCD2 và tỉ lệ thành viên ``unknown''. Manifest của mỗi lượt chạy ghi phiên bản Delta của
+từng bảng star schema; mart và cổng chất lượng đọc bằng \code{VERSION AS OF} đúng các phiên bản đó. Khi một lượt chạy không qua cổng, mọi bảng star schema
+được \code{RESTORE} về phiên bản mà manifest đang phục vụ ghi nhận. Thay đổi thứ tư là \textbf{công bố trước khi đưa vào phục vụ}: dữ liệu được ghi vào cache
+trong một giao dịch, sau đó con trỏ \code{current.json} mới được thay bằng thao tác compare-and-swap, nên con trỏ không bao giờ trỏ tới dữ liệu mà cache
+chưa có. Hình~\ref{fig:fig-6-1-cua-so-ngay} minh hoạ khác biệt giữa cách ghi cũ và cơ chế cửa sổ ngày.
+
+\diagramslot{fig-6-1-cua-so-ngay}
+  {Cửa sổ ngày: trước và sau}
+  {Hai hàng: trên là cách cũ (run cũ cắt tại as\_of và ghi đè, phần dữ liệu mới bị mất), dưới là cách mới (run chỉ thay đúng các partition ngày nó sở hữu). Chỉ tên khối, không ghi tham số.}
+  {vẽ mới}
+  {Ảnh hưởng của một lượt chạy cũ chạy sau lượt chạy mới, theo cách ghi cũ và theo cơ chế cửa sổ ngày}
+
+\textbf{Kết quả.} Các bài kiểm thử Spark tái hiện từng lỗi đều cho kết quả đúng: một lượt chạy cũ chạy sau lượt chạy mới không làm thay đổi bất kỳ bảng Silver
+hay star schema nào, và một lượt chạy không qua cổng đưa star schema về bản đã chứng nhận. Luật khoá ngoại mới còn phát hiện một lỗ hổng sẵn có ngay trong dữ liệu
+kiểm thử, là các danh mục đã được yêu cầu thu thập nhưng chưa có tên; lỗ hổng này được xử lý bằng kỹ thuật ``inferred member''. Trong lượt chạy toàn luồng,
+10/10 lượt chạy qua cổng chất lượng và được đưa vào phục vụ; các diễn tập D8 và D9 xác nhận rằng lượt chạy lỗi không làm thay đổi cache và con trỏ đang phục vụ.
+
+% ---------------------------------------------------------------------
+\section{Tối ưu đích ghi của tầng speed}\label{sec:contrib-speed}
+% ---------------------------------------------------------------------
+\textbf{Vấn đề.} Để tìm điểm nghẽn của tầng xử lý tốc độ (speed layer), một benchmark chi phí được thực hiện trên máy phát triển ngày 05/10/2026, trước khi mã được tái cấu trúc thành package \code{ecomdata}; các cải tiến
+mô tả dưới đây được giữ nguyên trong mã hiện tại, nhưng benchmark chưa được chạy lại. Benchmark đo
+thời gian của từng thành phần trong một micro-batch với kích thước $K$ cố định, mỗi giá trị $K$ lấy trung vị của 6 batch. Ở $K = 3.000$, một batch mất 12,7 s,
+trong đó riêng việc gửi Kafka chiếm 7,2 s, và ngưỡng bão hoà chỉ đạt khoảng 181 bản ghi/giây. Có ba nguyên nhân. Đích ghi (sink) gửi từng thay đổi và chờ
+xác nhận (ack) trước khi gửi thay đổi kế tiếp, tốn khoảng 2,4 ms cho mỗi thay đổi. Redis đọc watermark của nguồn một lần cho \emph{mỗi} trạng thái. Ngoài ra,
+các client Kafka, Elasticsearch và Redis bị mở lại ở mỗi batch, tốn khoảng 110 ms.
+
+\textbf{Giải pháp.} Ba thay đổi được thực hiện tuần tự, mỗi thay đổi trên một nhánh riêng và được đo lại bằng chính benchmark nêu trên:
+\begin{enumerate}
+  \item \textbf{Gửi Kafka bất đồng bộ}: đích ghi gửi mọi thay đổi của batch, gọi \code{flush} một lần, rồi kiểm tra xác nhận của \emph{từng} thay đổi trước khi kết thúc.
+        Ngữ nghĩa được giữ nguyên: batch chỉ được ghi nhận \code{SUCCEEDED} khi Kafka đã lưu đủ, một xác nhận bị mất làm cả batch thất bại, và thứ tự theo sản phẩm
+        vẫn được bảo toàn nhờ cấu hình \code{max_in_flight_requests_per_connection = 1}.
+  \item \textbf{Đọc Redis một lần mỗi batch}: đích ghi tính trước thời điểm quan sát lớn nhất của batch theo từng sàn, sau đó mỗi sàn chỉ cần một lệnh \code{GET}
+        và tối đa một lệnh \code{SET}.
+  \item \textbf{Giữ client giữa các batch}: các client được giữ ở mức tiến trình; khi một batch lỗi, bộ client hiện tại được đóng và một bộ mới được mở, vì trạng thái
+        của client sau lỗi không còn bảo đảm.
+\end{enumerate}
+
+Bảng~\ref{tab:contrib-speed} và Hình~\ref{fig:fig-6-2-speed-truoc-sau} trình bày chi phí của batch $K = 3.000$ và ngưỡng bão hoà sau từng thay đổi.
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash\hsize=1.491\hsize}X>{\centering\arraybackslash\hsize=0.877\hsize}X>{\centering\arraybackslash\hsize=0.877\hsize}X>{\centering\arraybackslash\hsize=0.877\hsize}X>{\centering\arraybackslash\hsize=0.877\hsize}X@{}}
+  \caption{Ngưỡng bão hoà và chi phí batch $K = 3.000$ qua từng tối ưu (trung vị)}\label{tab:contrib-speed}\\
+  \toprule
+  & \textbf{Ban đầu} & \textbf{+ Kafka bất đồng bộ} & \textbf{+ Redis} & \textbf{+ giữ client} \\
+  \midrule
+  Tổng một batch (ms) & 12.656 & 8.291 & 7.232 & 7.030 \\
+  Phần Kafka (ms) & 7.197 & 1.228 & -- & 1.435 \\
+  Phần Redis (ms) & 1.159 & 1.640 & 294 & 260 \\
+  Mở client (ms) & 110 & 110 & 111 & 0 \\
+  \textbf{Bão hoà (bản ghi/s)} & \textbf{181} & \textbf{347} & \textbf{396} & \textbf{440} \\
+  \bottomrule
+\end{xltabular}
+
+\chartslot{fig-6-2-speed-truoc-sau}
+  {Biểu đồ: bão hoà speed qua từng tối ưu}
+  {Cột theo 4 mốc (ban đầu, Kafka async, Redis, giữ client), trục dọc là bản ghi/giây: 181, 347, 396, 440.}
+  {Bảng~\ref{tab:contrib-speed}}
+  {Ngưỡng bão hoà của tầng speed qua ba tối ưu}
+
+\textbf{Kết quả.} Ngưỡng bão hoà tăng từ 181 lên 440 bản ghi/giây, tức \textbf{gấp 2,4 lần}. Mô hình chi phí theo kích thước batch thay đổi từ
+$1{,}7\,\text{s} + 3{,}8\,\text{ms}/\text{bản ghi}$ thành $1{,}46\,\text{s} + 1{,}96\,\text{ms}/\text{bản ghi}$. Chi phí của batch nhỏ hầu như không đổi, vì
+phần cố định khoảng 1,15 s thuộc về Spark, không thuộc về đích ghi. Thay đổi thứ hai còn \textbf{khắc phục một lỗi về tính đúng}: trong pipeline của Redis, các lệnh
+\code{SET} chỉ được thực thi khi gọi \code{execute}, nên mỗi trạng thái được so sánh với giá trị đang lưu thay vì với trạng thái đứng trước trong cùng batch. Do đó,
+một trạng thái cũ hơn nhưng xếp sau có thể ghi đè và làm watermark độ tươi của nguồn \emph{lùi} lại. Việc đọc một lần và lấy giá trị lớn nhất đã loại bỏ lỗi này.
+Sau ba tối ưu, phần lớn thời gian của các batch lớn nằm ở Spark (58\,\%); đây là hướng tối ưu tiếp theo.
+
+% ---------------------------------------------------------------------
+\section{Hàng đợi thu thập tự duy trì lịch và thu thập có trách nhiệm}\label{sec:contrib-frontier}
+% ---------------------------------------------------------------------
+\textbf{Vấn đề.} Hơn 14 nghìn trang danh mục cần được thu thập theo các chu kỳ khác nhau, từ 1 giờ tới 1 ngày. Bài toán lập lịch phải đồng thời bảo đảm ba điều:
+nhiều worker không lấy trùng một việc, worker dừng đột ngột không làm mất việc đang giữ, và khi sàn bắt đầu chặn truy cập thì việc gửi yêu cầu phải dừng ngay thay vì
+tiếp tục thử lại dồn dập. Việc tạo một DAG Airflow cho mỗi trang là không khả thi ở quy mô này.
+
+\textbf{Giải pháp.} Hệ thống dùng một hàng đợi thu thập (frontier) là bảng \code{crawl_frontier} trong PostgreSQL. Worker lấy việc bằng \code{FOR UPDATE SKIP LOCKED}
+với thời hạn giữ việc (lease) 300 s. Mỗi lần thu thập thành công, lần xuất hiện kế tiếp của trang được chèn vào hàng đợi \emph{trong cùng giao dịch}, nhờ đó lịch thu thập
+tự duy trì mà không cần bộ lập lịch bên ngoài. Lỗi được phân loại theo Bảng~\ref{tab:failure-kind}: lỗi tạm thời được thử lại với thời gian chờ tăng theo hàm mũ có thêm
+nhiễu ngẫu nhiên và tôn trọng tiêu đề \code{Retry-After}; 5 lỗi liên tiếp sẽ mở circuit breaker trong 15 phút cho toàn bộ nguồn~\cite{nygard2018releaseit}.
+
+\textbf{Kết quả.} Trên dữ liệu thật của Tiki, 100\,\% khoảng cách giữa hai lần thu thập một trang nằm trong 110\,\% chu kỳ đã đặt, và một lượt quét toàn bộ hoàn thành
+14.023 lượt tải trong khoảng 4 giờ. Diễn tập D1 xác nhận việc phân loại lỗi, việc tôn trọng \code{Retry-After} và ngưỡng mở circuit breaker; diễn tập D6 xác nhận
+không có việc nào bị xử lý song song khi một worker dừng đột ngột trong lúc đang giữ lease.
+
+% ---------------------------------------------------------------------
+\section{Kết chương}
+% ---------------------------------------------------------------------
+Bốn giải pháp trên cùng phục vụ các tính chất cốt lõi của hệ thống dữ liệu. Mô hình ELT ``raw-first'' bảo toàn toàn bộ dữ liệu gốc và cho phép dựng lại mọi tầng;
+cơ chế cửa sổ ngày cùng star schema đã chứng nhận bảo đảm tầng batch cho kết quả đúng khi chạy lại hoặc chạy bù; ba tối ưu đích ghi nâng ngưỡng bão hoà của tầng speed
+lên 2,4 lần; và hàng đợi thu thập tự duy trì lịch trong giới hạn lịch sự với nguồn. Chương~\ref{chap:conclusion} tổng kết các kết quả, nêu hạn chế và hướng phát triển.

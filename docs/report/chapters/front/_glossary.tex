@@ -1,0 +1,28 @@
+\begin{xltabular}{\linewidth}{@{}L{38mm}Y@{}}
+  \caption{Thuật ngữ dùng trong hệ thống}\label{tab:glossary}\\
+  \toprule
+  \textbf{Thuật ngữ} & \textbf{Nghĩa trong hệ thống này} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Thuật ngữ} & \textbf{Nghĩa} \\ \midrule
+  \endhead
+  offer & một listing của một sàn: (\code{source_code}, \code{platform_listing_id}) \ra\ \code{offer_id} \\
+  observation (sighting) & một lần crawler thấy một offer trên một trang, ở một thời điểm \\
+  record & một dòng nguồn nguyên vẹn (envelope \code{marketplace-record.v1}), chưa chuẩn hoá \\
+  raw artifact & toàn bộ phản hồi của một lần tải trang (HTML và các XHR), lưu nguyên byte trong Bronze/raw \\
+  run & một lượt batch, khoá bởi \code{run_id} (\code{mp-YYYYMMDDTHHMMZ}) và \code{as_of} \\
+  \code{as_of} & mốc thời gian dữ liệu mà run được phép thấy; mart và quality cắt tại đây \\
+  cửa sổ ngày & tập partition \code{observed_date} mà một run được dựng lại ở Silver (ngày của \code{as_of} và \code{late_days} ngày trước) \\
+  star / \code{dw} & 7 dimension, 1 bridge và 6 fact (Delta) dùng chung cho mọi run \\
+  mart & bảng phục vụ theo run (12 bảng); bản được promote được sao vào PostgreSQL \code{cache.*} \\
+  manifest & file JSON mô tả một run: dataset, kết quả quality, version Delta của từng bảng star \\
+  pointer & \code{current.json}: bản sao byte của manifest của run đang được phục vụ \\
+  promote & thay pointer bằng compare-and-swap để run mới trở thành run được phục vụ \\
+  counter & số mà sàn hiển thị (đã bán, số đánh giá). Thay đổi của counter \textbf{không phải} đơn hàng \\
+  frontier & hàng đợi việc crawl trong \code{audit.crawl_frontier} \\
+  tier & mức độ ưu tiên/chu kỳ crawl của một target: \code{ACTIVE}, \code{HOT}, \code{NORMAL}, \code{COLD}, \code{SWEEP} \\
+  quarantine & bảng Silver giữ các dòng không hợp lệ kèm lý do, thay vì bỏ \\
+  DLQ & dead-letter queue: topic Kafka nhận các bản tin không xử lý được của speed \\
+  organic & dòng sản phẩm không phải quảng cáo; mart và speed chỉ xét dòng organic \\
+  \bottomrule
+\end{xltabular}

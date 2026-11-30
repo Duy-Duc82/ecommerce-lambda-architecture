@@ -1,0 +1,161 @@
+% =====================================================================
+\chapter{Công nghệ sử dụng}\label{chap:tech}
+% =====================================================================
+Chương~\ref{chap:req} đã lựa chọn kiến trúc Lambda trên nền lakehouse cho hệ thống. Chương này trình bày các công nghệ được dùng để hiện thực
+kiến trúc đó, sắp xếp theo đường đi của dữ liệu: thu thập, truyền tin, lưu trữ, xử lý, phục vụ, điều phối và giám sát; các mục cuối chương
+đề cập tới thành phần học máy. Với mỗi công nghệ, chương nêu vai trò của công nghệ đó trong hệ thống
+và lý do lựa chọn so với các phương án thay thế. Phiên bản cụ thể của từng thành phần được tổng hợp trong Bảng~\ref{tab:tech} ở cuối chương.
+Hình~\ref{fig:fig-3-0-cong-nghe} cho cái nhìn tổng quan về các công nghệ này, nhóm theo tầng.
+
+\diagramslot{fig-3-0-cong-nghe}
+  {Công nghệ theo tầng}
+  {Mỗi khung là một tầng, ứng với một mục của chương; mỗi ô là một công nghệ (logo và tên), không ghi phiên bản. Hàng cuối là nền chung: ngôn ngữ và cách triển khai.}
+  {\texttt{figures/src/tech-stack.mjs}}
+  {Các công nghệ của hệ thống, nhóm theo tầng}
+
+\section{Thu thập: requests và Playwright}
+\textbf{Vai trò.} Thành phần thu thập có nhiệm vụ tải các trang danh mục của sàn. Tiki nhúng toàn bộ dữ liệu sản phẩm trong đối tượng JSON
+\code{__NEXT_DATA__} của trang HTML do máy chủ trả về, vì vậy một yêu cầu HTTP thông thường bằng thư viện \code{requests} là đủ. Ngược lại,
+Lazada dựng danh sách sản phẩm bằng JavaScript và tải dữ liệu qua các yêu cầu XHR, nên cần một trình duyệt thật: Playwright điều khiển Chromium
+mở trang và ghi lại mọi phản hồi XHR khớp với mẫu đã khai báo.
+
+\textbf{Lý do lựa chọn.} Một trình duyệt tiêu tốn tài nguyên lớn hơn nhiều lần so với một yêu cầu HTTP, do đó hệ thống chỉ dùng trình duyệt
+cho những nguồn bắt buộc phải có. Hai cách tải được đặt sau cùng một giao diện \code{SourceFetcher} theo mẫu Strategy, nhờ đó các bước xử lý phía sau
+không phụ thuộc vào cách trang được tải. So với Selenium được dùng trong~\cite{hieu2025kol}, Playwright cung cấp sẵn API chặn và ghi lại phản hồi mạng,
+phù hợp trực tiếp với nhu cầu lấy dữ liệu XHR. Các nguyên tắc thu thập có trách nhiệm, gồm giãn cách yêu cầu theo máy chủ, tôn trọng robots.txt và
+khai báo danh tính trong user-agent, được áp dụng theo~\cite{olston2010crawling,rfc9309}.
+
+\section{Truyền tin: Apache Kafka}
+\textbf{Vai trò.} Kafka mang bản sao của từng bản ghi từ trình thu thập (crawler) sang tầng xử lý tốc độ (speed layer), đồng thời chuyển các thay đổi
+do tầng speed phát hiện tới các hệ thống hạ nguồn. Hệ thống khai báo 5 topic, mỗi topic mặc định có 3 partition; bản tin được khoá theo sản phẩm niêm yết (offer)
+để mọi bản tin của cùng một sản phẩm nằm trên một partition và giữ đúng thứ tự.
+
+\textbf{Lý do lựa chọn.} Kafka là một log phân tán, bảo toàn thứ tự trong từng partition và cho phép nhiều consumer đọc lại từ một offset bất kỳ~\cite{kreps2011kafka}.
+Spark Structured Streaming đọc Kafka kèm checkpoint offset, nên tầng speed khởi động lại mà không mất dữ liệu. Các hàng đợi như RabbitMQ xoá bản tin sau khi
+tiêu thụ và vì thế không hỗ trợ phát lại. Một điểm then chốt của thiết kế là Kafka \emph{không} đóng vai trò bản lưu: trình thu thập chỉ gửi bản tin sau khi
+tầng Bronze đã ghi xong, nên sự cố ở Kafka không làm mất dữ liệu gốc. Kafka chạy ở chế độ KRaft, không cần ZooKeeper, nên bớt được một dịch vụ.
+
+\section{Lưu trữ: object store, Delta Lake và PostgreSQL}
+Tầng lưu trữ gồm ba thành phần với vai trò tách bạch: object store giữ toàn bộ dữ liệu, Delta Lake quy định định dạng bảng trên object store, còn PostgreSQL
+chỉ giữ bản sao phục vụ và trạng thái vận hành.
+
+\subsection{Object store: MinIO}
+\textbf{Vai trò.} Object store là nơi lưu duy nhất của mọi tầng dữ liệu: Bronze (dữ liệu nguyên bản), Silver, Gold và manifest của các lượt chạy batch (run).
+
+\textbf{Lý do lựa chọn.} HDFS, hệ lưu trữ được dùng trong~\cite{hieu2025kol,quang2024taxi}, đòi hỏi NameNode, các DataNode và hệ số nhân bản. Trên một máy đơn,
+nhân bản không mang lại ý nghĩa; chẳng hạn~\cite{hieu2025kol} đặt hệ số nhân bản 3 trong khi chỉ có 2 DataNode. MinIO là object store tương thích API S3 và chạy
+trong một container. Do hệ thống truy cập object store qua API S3, vị trí lưu trữ được chọn bằng cấu hình mà không phải sửa mã xử lý. Việc tách lưu trữ khỏi tính toán như vậy cũng là tiền đề của
+mô hình lakehouse~\cite{armbrust2021lakehouse}.
+
+\subsection{Định dạng bảng: Delta Lake}
+\textbf{Vai trò.} Delta Lake là định dạng của các tầng Silver và Gold. Tầng batch dùng lệnh \code{MERGE} để cập nhật star schema theo khoá, dùng cơ chế phiên bản
+để mart và cổng chất lượng đọc star schema đúng tại phiên bản mà lượt chạy đã dựng (\code{VERSION AS OF}), và dùng \code{RESTORE} để đưa star schema về bản
+đã được chứng nhận khi một lượt chạy không qua cổng chất lượng.
+
+\textbf{Lý do lựa chọn.} Parquet thuần không có giao dịch, không hỗ trợ \code{MERGE} và không quản lý phiên bản; việc dùng Parquet trong phiên bản đầu của pipeline
+chính là một nguyên nhân của các lỗi được phân tích ở Mục~\ref{sec:contrib-window}. Hiện có ba định dạng bảng mở hỗ trợ giao dịch ACID trên object store là
+Delta Lake~\cite{armbrust2020delta}, Apache Iceberg~\cite{iceberg-spec} và Apache Hudi~\cite{hudi-docs}. Bảng~\ref{tab:table-formats} so sánh ba định dạng này
+theo các tiêu chí quan trọng với đề tài.
+
+\begin{xltabular}{\linewidth}{@{}L{38mm}YYY@{}}
+  \caption{So sánh các định dạng bảng mở}\label{tab:table-formats}\\
+  \toprule
+  \textbf{Tiêu chí} & \textbf{Delta Lake} & \textbf{Apache Iceberg} & \textbf{Apache Hudi} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Tiêu chí} & \textbf{Delta Lake} & \textbf{Apache Iceberg} & \textbf{Apache Hudi} \\ \midrule
+  \endhead
+  Cần catalog hoặc metastore riêng & không, log giao dịch nằm cạnh dữ liệu & có (Hive, REST, Nessie\ldots) & tuỳ chọn \\
+  \code{MERGE}, time travel, restore & có & có & có \\
+  Tích hợp Spark 4 & có sẵn & qua runtime riêng & qua bundle riêng \\
+  Điểm mạnh riêng & đơn giản, ít thành phần phụ trợ & hỗ trợ nhiều engine (Trino, Flink) & upsert tần suất cao \\
+  \bottomrule
+\end{xltabular}
+
+Như Bảng~\ref{tab:table-formats} cho thấy, cả ba định dạng đều đáp ứng các thao tác mà tầng batch cần. Đề tài chọn Delta Lake vì hai lý do: định dạng này không
+đòi hỏi thêm một dịch vụ catalog trên máy cá nhân, và định dạng này được hỗ trợ sẵn trên các nền tảng đám mây phổ biến như Databricks. Iceberg sẽ là lựa chọn
+phù hợp hơn nếu hệ thống cần truy vấn dữ liệu bằng nhiều engine như Trino.
+
+\subsection{PostgreSQL: cache phục vụ và trạng thái vận hành}
+\textbf{Vai trò.} PostgreSQL đảm nhận hai vai trò tách bạch. Schema \code{cache} giữ bản sao của 12 mart thuộc lượt chạy đang được phục vụ để Superset truy vấn nhanh.
+Schema \code{audit} giữ các trạng thái vận hành cần giao dịch: hàng đợi thu thập (lấy việc bằng \code{FOR UPDATE SKIP LOCKED}), trạng thái circuit breaker,
+máy trạng thái và khoá của các lượt chạy.
+
+\textbf{Lý do lựa chọn.} Nếu Superset đọc trực tiếp các bảng Delta trên MinIO, truy vấn sẽ chậm và hệ thống phải bổ sung một engine truy vấn. PostgreSQL đủ sức
+phục vụ vài triệu dòng mart và có giao dịch để công bố (publish) dữ liệu một cách nguyên tử. Quyết định quan trọng ở đây là PostgreSQL \emph{chỉ là cache}:
+toàn bộ schema \code{cache} có thể được dựng lại từ tầng Gold khi bị xoá.
+
+\section{Xử lý: Apache Spark và Structured Streaming}
+\textbf{Vai trò.} Spark thực hiện toàn bộ các phép biến đổi của cả hai đường xử lý. Tầng xử lý theo lô (batch layer) gồm 7 giai đoạn (stage) Spark đọc và ghi
+bảng Delta. Tầng speed gồm hai truy vấn Spark Structured Streaming: truy vấn thứ nhất chuẩn hoá bản ghi thành bản quan sát (observation), truy vấn thứ hai có trạng thái
+(\code{applyInPandasWithState}) so sánh mỗi bản quan sát với trạng thái trước đó của sản phẩm để phát hiện thay đổi.
+
+\textbf{Lý do lựa chọn.} Spark cung cấp mô hình tính toán phân tán có khả năng chịu lỗi~\cite{zaharia2012rdd} cùng một engine thống nhất cho xử lý theo lô,
+SQL và dòng dữ liệu~\cite{zaharia2016spark}. Structured Streaming coi dòng dữ liệu như một bảng tăng dần và dùng chung API DataFrame với xử lý theo lô~\cite{armbrust2018structured};
+nhờ vậy, \emph{cùng một bộ chuẩn hoá (normalizer)} được gọi ở giai đoạn \code{silver} và ở truy vấn chuẩn hoá của tầng speed. Đây là cách đề tài giảm nhược điểm
+phải viết logic hai lần của kiến trúc Lambda. Apache Flink đạt độ trễ thấp hơn nhờ mô hình xử lý từng bản tin~\cite{akidau2015dataflow}, song sẽ buộc hai tầng
+dùng hai engine và hai bản bộ chuẩn hoá. Với yêu cầu độ trễ khoảng một phút, cơ chế micro-batch của Spark là đủ. Trong khi đó, thư viện pandas chạy trên một
+tiến trình không đáp ứng được khi star schema đạt gần 2 triệu dòng mỗi lượt chạy và cần cập nhật bằng \code{MERGE} có giao dịch.
+
+\section{Phục vụ: Elasticsearch, Redis, Superset, Kibana}
+Tầng phục vụ dùng bốn công cụ, mỗi công cụ ứng với một kiểu truy cập dữ liệu khác nhau:
+\begin{itemize}
+  \item \textbf{Elasticsearch và Kibana} nhận các thay đổi do tầng speed phát hiện. Elasticsearch ghi đè theo định danh tài liệu, nên việc ghi lại khi một micro-batch
+        chạy lại không sinh bản trùng; Kibana cho phép lọc, tìm theo tiêu đề sản phẩm và vẽ biểu đồ theo thời gian mà không cần xây dựng giao diện riêng~\cite{elasticsearch-docs}.
+  \item \textbf{Redis} giữ trạng thái mới nhất của từng sản phẩm và mốc độ tươi (watermark) của từng nguồn, phục vụ tra cứu theo khoá mà không phải truy vấn Elasticsearch hay lake.
+  \item \textbf{Apache Superset} đọc schema \code{cache} để dựng dashboard phân tích dữ liệu batch. Superset là phần mềm mã nguồn mở và kết nối trực tiếp với PostgreSQL,
+        trong khi Tableau, công cụ được dùng trong~\cite{quang2024taxi}, là phần mềm thương mại.
+\end{itemize}
+
+\section{Điều phối: Apache Airflow}
+\textbf{Vai trò.} Airflow lập lịch cho 4 DAG: batch mỗi giờ, khám phá danh mục mỗi ngày, bảo trì mỗi tuần, và chạy lại lịch sử khi được kích hoạt thủ công.
+Mỗi giai đoạn batch là một tác vụ \code{DockerOperator} chạy trong container Spark riêng, với cơ chế thử lại và giới hạn thời gian riêng~\cite{airflow-docs}.
+
+\textbf{Lý do lựa chọn.} Ở phiên bản đầu, tầng batch được điều khiển bằng một vòng lặp Python. Khi tầng batch được tách thành các giai đoạn độc lập có máy trạng thái,
+mỗi giai đoạn cần được lập lịch, thử lại và theo dõi riêng; Airflow cung cấp sẵn đồ thị phụ thuộc, lịch sử chạy và giao diện quản trị cho các nhu cầu này. Riêng việc thu thập
+\emph{không} được điều phối bằng Airflow. Trình thu thập là một dịch vụ chạy liên tục, lấy việc từ hàng đợi thu thập (frontier), bởi chu kỳ của mỗi trang khác nhau
+(Bảng~\ref{tab:tiers}) và Airflow không phù hợp để quản lý hàng chục nghìn tác vụ nhỏ mỗi ngày.
+
+\section{Giám sát: Prometheus, Loki, Grafana, Alloy}
+\textbf{Vai trò.} Grafana Alloy là bộ thu thập duy nhất của hệ thống giám sát: Alloy gom log của các container vào Loki và gom metrics vào Prometheus, bao gồm cả các
+metrics được sinh ra bằng truy vấn SQL trên các bảng \code{audit.*}. Grafana hiển thị 5 dashboard và quản lý 19 luật cảnh báo.
+
+\textbf{Lý do lựa chọn.} Bộ Prometheus, Loki và Grafana là chuẩn mã nguồn mở phổ biến và nhẹ hơn bộ ELK cho việc quản lý log. Alloy gộp việc thu log, gom metrics từ
+các exporter, nhận StatsD của Airflow và chạy truy vấn SQL vào một tiến trình, thay cho nhiều agent riêng; điều này có ý nghĩa trên một máy có bộ nhớ hạn chế.
+
+\section{Học máy: scikit-learn}
+Một trong các mart phân tích dùng Isolation Forest~\cite{liu2008iforest} của thư viện scikit-learn~\cite{pedregosa2011sklearn} để xếp hạng các mức giảm giá theo độ bất thường
+(Mục~\ref{sec:analytics}). Mô hình huấn luyện trong 0,11--0,13 giây trên khoảng 60 nghìn dòng, nên chạy ngay trên driver Spark trong giai đoạn \code{marts}
+mà không cần hạ tầng học máy riêng.
+
+\section{Tổng hợp phiên bản}
+Các công nghệ trên được nối với mã nghiệp vụ qua các adapter theo mẫu Ports \& Adapters~\cite{cockburn2005hexagonal}, nhờ đó các adapter hạ tầng thay thế
+được cho nhau; cách tổ chức này được trình bày ở Mục~\ref{chap:arch}. Bảng~\ref{tab:tech} liệt kê công nghệ và phiên bản được dùng ở từng tầng của hệ thống.
+
+\begin{xltabular}{\linewidth}{@{}L{30mm}Y L{44mm}@{}}
+  \caption{Công nghệ và phiên bản}\label{tab:tech}\\
+  \toprule
+  \textbf{Tầng} & \textbf{Công nghệ} & \textbf{Phiên bản} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Tầng} & \textbf{Công nghệ} & \textbf{Phiên bản} \\ \midrule
+  \endhead
+  Ngôn ngữ & Python & 3.12 \\
+  Thu thập & \code{requests} (Tiki), Playwright Chromium (Lazada) & Playwright 1.55.0 \\
+  Truyền tin & Apache Kafka, KRaft & 4.2.0 \\
+  Lưu trữ & MinIO; Delta Lake & Delta Lake 4.0.1 \\
+  Cơ sở dữ liệu & PostgreSQL & 18.3 \\
+  Xử lý & Apache Spark (PySpark), Structured Streaming & 4.0.1 \\
+  Phục vụ tầng speed & Elasticsearch, Kibana; Redis & 8.18.1; 8.6.2 \\
+  BI & Apache Superset & 4.1.1 \\
+  Điều phối & Apache Airflow (LocalExecutor, DockerOperator) & 3.3.2 \\
+  Giám sát & Grafana Alloy, Prometheus, Loki, Grafana & 1.10.0; 3.2.1; 3.4.2; 11.5.2 \\
+  Học máy & scikit-learn (Isolation Forest) & 1.7.2 \\
+  \bottomrule
+\end{xltabular}
+
+Lý do của các lựa chọn trên được ghi lại thành 9 bản ghi quyết định kiến trúc (ADR), tóm tắt ở Phụ lục~\ref{app:adr}.
+
+\section{Kết chương}
+Ba lựa chọn công nghệ ảnh hưởng lớn nhất tới thiết kế là object store kết hợp Delta Lake làm nơi lưu duy nhất, Spark làm engine chung cho cả hai tầng xử lý để dùng
+chung một bộ chuẩn hoá, và Kafka chỉ đóng vai trò bản sao nhanh, không phải bản lưu. Mọi lựa chọn đều được cân nhắc theo ràng buộc chạy trên một máy cá nhân. Chương~\ref{chap:design} trình bày cách các công nghệ này được ghép thành hệ thống.

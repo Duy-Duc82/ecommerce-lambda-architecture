@@ -1,0 +1,297 @@
+% =====================================================================
+\chapter{Khảo sát và phân tích yêu cầu}\label{chap:req}
+% =====================================================================
+Chương~\ref{chap:intro} đã xác định bài toán và các mục tiêu của đồ án. Chương này đặt đề tài vào bối cảnh các giải pháp hiện có
+(Mục~\ref{sec:survey}), so sánh các kiến trúc dữ liệu lớn để lựa chọn kiến trúc phù hợp (Mục~\ref{sec:arch-compare}), xác định nhu cầu của
+người dùng (Mục~\ref{sec:business}) và các chỉ số mà hệ thống cung cấp (Mục~\ref{sec:analytics}). Hai mục cuối phân tích yêu cầu chức năng và
+phi chức năng; mỗi yêu cầu phi chức năng được gắn với một phép đo tương ứng ở Chương~\ref{chap:eval}.
+
+% ---------------------------------------------------------------------
+\section{Khảo sát hiện trạng}\label{sec:survey}
+% ---------------------------------------------------------------------
+\subsection{Các nhóm giải pháp hiện có}
+Các giải pháp liên quan tới việc thu thập và khai thác dữ liệu sàn thương mại điện tử có thể chia thành ba nhóm. Nhóm thứ nhất là các tiện ích
+theo dõi lịch sử giá dành cho người mua: người dùng dán đường dẫn sản phẩm hoặc cài tiện ích trình duyệt để xem đồ thị giá. Các công cụ này phục vụ
+từng sản phẩm riêng lẻ và không công bố phương pháp thu thập hay độ tươi của dữ liệu. Nhóm thứ hai là các dịch vụ phân tích thị trường thương mại
+dành cho người bán, cung cấp thống kê theo danh mục; đây là sản phẩm đóng, không cho biết dữ liệu được thu thập và kiểm soát chất lượng ra sao.
+
+Nhóm thứ ba là các đồ án tốt nghiệp cùng chủ đề dữ liệu lớn. Đồ án~\cite{anh2025recsys} thu thập giá trên Tiki và Sendo qua API, lưu trữ trên MinIO,
+xử lý bằng PySpark và phục vụ qua FastAPI và Redis, với khoảng 200 nghìn bản ghi trên một máy và chỉ có đường xử lý theo lô. Đồ án~\cite{hieu2025kol}
+xây dựng kiến trúc Lambda với Kafka, Spark, HDFS, Iceberg và Trino cho dữ liệu về KOL, nhưng không đo độ trễ đầu--cuối. Đồ án~\cite{quang2024taxi}
+xây dựng kho dữ liệu dạng star schema trên Hive cho khoảng 180 triệu bản ghi taxi New York, và chỉ xử lý theo lô trên một tập dữ liệu tĩnh.
+Bảng~\ref{tab:survey} đối chiếu đề tài với các giải pháp trên theo những tiêu chí của một hệ thống dữ liệu phục vụ quản trị và phân tích.
+
+\begin{xltabular}{\linewidth}{@{}>{\raggedright\arraybackslash\hsize=1.810\hsize}X>{\centering\arraybackslash\hsize=0.776\hsize}X>{\centering\arraybackslash\hsize=0.776\hsize}X>{\centering\arraybackslash\hsize=0.776\hsize}X>{\centering\arraybackslash\hsize=0.862\hsize}X@{}}
+  \caption{So sánh đề tài với các giải pháp hiện có}\label{tab:survey}\\
+  \toprule
+  \textbf{Tiêu chí} & \textbf{Tiện ích người mua} & \textbf{\cite{anh2025recsys}} & \textbf{\cite{hieu2025kol}} & \textbf{Đề tài này} \\
+  \midrule
+  Lịch sử giá theo sản phẩm & \cmark & \cmark & & \cmark \\
+  Lưu trữ phân tầng, mô hình dữ liệu cho phân tích & & \cmark & \cmark & \cmark \\
+  Đường xử lý thời gian thực & một phần & & \cmark & \cmark \\
+  Lưu nguyên bản phản hồi, dựng lại được & & & & \cmark \\
+  Cổng chất lượng trước khi phục vụ & & & & \cmark \\
+  Đo độ tươi, độ phủ của nguồn & & & & \cmark \\
+  Công bố chính sách thu thập có trách nhiệm & & \cmark & & \cmark \\
+  \bottomrule
+\end{xltabular}
+
+\todo{Nếu muốn nêu tên các công cụ theo dõi giá cụ thể (trong nước và quốc tế), kiểm tra lại tính năng hiện tại của từng công cụ trước khi đưa vào bảng.}
+
+\subsection{Khoảng trống}
+Từ kết quả khảo sát, đồ án xác định ba khoảng trống. Thứ nhất, các hệ thống chỉ lưu những trường đã chọn lúc thu thập; khi cần thêm trường mới hoặc
+khi bộ phân tích cú pháp hoạt động sai, lịch sử không thể được dựng lại. Thứ hai, chưa giải pháp nào cung cấp cho người quản trị thông tin về độ tươi,
+độ phủ của dữ liệu và chặn số liệu sai trước khi chúng tới dashboard. Thứ ba, các hệ thống có đường xử lý thời gian thực chưa đo độ trễ đầu--cuối,
+nên chưa chứng minh được lợi ích của tầng speed.
+
+% ---------------------------------------------------------------------
+\section{So sánh và lựa chọn kiến trúc}\label{sec:arch-compare}
+% ---------------------------------------------------------------------
+Đối với hệ thống vừa cần xử lý theo lô vừa cần phản hồi gần thời gian thực, có ba kiến trúc thường được sử dụng.
+Kiến trúc \textbf{Lambda}~\cite{marz2015bigdata} gồm tầng batch tính lại toàn bộ kết quả từ dữ liệu gốc bất biến và tầng speed bổ sung phần dữ liệu mới.
+Kiến trúc \textbf{Kappa}~\cite{kreps2014lambda} chỉ dùng một đường xử lý luồng; khi cần tính lại, hệ thống phát lại toàn bộ log.
+Kiến trúc \textbf{lakehouse}~\cite{armbrust2021lakehouse} xây dựng một tầng lưu trữ bảng có giao dịch trên kho đối tượng, nơi cả xử lý theo lô lẫn
+xử lý luồng cùng ghi dữ liệu. Bảng~\ref{tab:arch-compare} so sánh ba kiến trúc theo các yêu cầu cụ thể của đề tài.
+
+\begin{xltabular}{\linewidth}{@{}L{36mm}YYY@{}}
+  \caption{So sánh kiến trúc theo yêu cầu của đề tài}\label{tab:arch-compare}\\
+  \toprule
+  \textbf{Tiêu chí} & \textbf{Lambda} & \textbf{Kappa} & \textbf{Lakehouse thuần} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Tiêu chí} & \textbf{Lambda} & \textbf{Kappa} & \textbf{Lakehouse thuần} \\ \midrule
+  \endhead
+  Tính lại lịch sử khi bộ phân tích cú pháp thay đổi & đọc lại Bronze một cách tự nhiên & phải giữ log Kafka đủ dài và phát lại toàn bộ & đọc lại bảng gốc \\
+  Độ trễ thấp & đáp ứng bằng tầng speed riêng & tốt & phụ thuộc chu kỳ micro-batch ghi bảng \\
+  Kiểm soát chất lượng trước khi phục vụ & tự nhiên, vì mỗi lượt chạy batch là một đơn vị có thể chặn & khó, vì kết quả được tạo liên tục & đáp ứng được nếu tách bảng phục vụ \\
+  Phải duy trì hai bản logic & có, kèm rủi ro sai lệch & không & không \\
+  Hạ tầng tối thiểu & kho đối tượng, Kafka, Spark & Kafka lưu trữ dài hạn, bộ xử lý luồng & kho đối tượng, Spark \\
+  Phù hợp với tài nguyên một máy & phù hợp, vì batch chạy theo giờ & khó, vì Kafka phải giữ toàn bộ lịch sử & phù hợp \\
+  \bottomrule
+\end{xltabular}
+
+Dựa trên so sánh này, đồ án lựa chọn \textbf{kiến trúc Lambda trên nền lakehouse}. Hai nhóm yêu cầu ở Mục~\ref{sec:nfr} kéo về hai phía: số liệu
+phải chính xác, tái lập được và bị chặn khi sai (NFR-03, NFR-05), trong khi thay đổi phải hiển thị trong khoảng một phút (NFR-02). Một lượt chạy batch
+là đơn vị tự nhiên để kiểm tra chất lượng trước khi phục vụ, điều mà kiến trúc Kappa không có; ngoài ra, Kafka trên một máy không thể giữ toàn bộ lịch sử
+để phát lại. Nhược điểm phải viết logic hai lần của Lambda~\cite{kreps2014lambda} được giảm thiểu bằng \emph{một bộ chuẩn hoá chung} cho cả hai đường
+(Mục~\ref{sec:principles}), còn Delta Lake~\cite{armbrust2020delta} cung cấp cho tầng batch thao tác \code{MERGE}, quản lý phiên bản và ghi nguyên tử.
+
+% ---------------------------------------------------------------------
+\section{Người dùng và câu hỏi nghiệp vụ}\label{sec:business}
+% ---------------------------------------------------------------------
+Hệ thống quan sát \textbf{trạng thái công khai của catalog và giá} trên sàn thương mại điện tử: tiêu đề, giá bán, giá niêm yết, mức giảm, tình trạng
+còn hàng, điểm đánh giá, các bộ đếm công khai và vị trí xếp hạng mà sàn hiển thị cho một khách vãng lai. Dữ liệu này phục vụ hai nhóm người dùng.
+Nhóm \emph{quản trị}, gồm người vận hành và kỹ sư dữ liệu, cần biết dữ liệu có đủ tin cậy để sử dụng hay không. Nhóm \emph{phân tích}, gồm nhà phân tích
+và người theo dõi thị trường, cần trạng thái hiện tại, lịch sử và các thay đổi của catalog và giá. Từ nhu cầu của hai nhóm, đồ án đặt ra ba câu hỏi
+nghiệp vụ, tóm tắt trong Bảng~\ref{tab:bq}.
+
+\begin{xltabular}{\linewidth}{@{}L{8mm}Y L{60mm}@{}}
+  \caption{Câu hỏi nghiệp vụ và nơi trả lời}\label{tab:bq}\\
+  \toprule
+  \textbf{\#} & \textbf{Câu hỏi} & \textbf{Nơi trả lời} \\
+  \midrule
+  BQ1 & Catalog và giá hiện tại, cùng lịch sử của chúng theo sản phẩm, người bán và danh mục ra sao? &
+        mart \code{offer_current}, \code{seller_current}, \code{offer_price_history_daily}, \code{category_price_daily}, \code{offer_change_daily}, \code{counter_delta_daily} \\
+  BQ2 & Thay đổi nào vừa xảy ra (giá, tồn kho, khuyến mãi, đánh giá) và thay đổi nào bất thường? &
+        tầng speed (7 loại thay đổi); mart \code{price_anomaly_daily}, \code{discount_credibility_daily}, \code{discount_daily} \\
+  BQ3 & Dữ liệu có đủ tin cậy để quản trị và ra quyết định không? &
+        mart \code{offer_freshness}, \code{source_coverage_daily}, \code{crawl_reliability_daily}; kết quả cổng chất lượng; giám sát \\
+  \bottomrule
+\end{xltabular}
+
+% ---------------------------------------------------------------------
+\section{Chỉ số nghiệp vụ}\label{sec:analytics}
+% ---------------------------------------------------------------------
+Các chỉ số dưới đây được tính trong giai đoạn (stage) \code{marts} của tầng batch (Mục~\ref{sec:batch}). Tham số và phiên bản của mỗi luật được ghi
+trên từng dòng kết quả, nhờ đó mọi con số trên dashboard đều truy được quy tắc đã dùng để tính ra.
+
+\subsection{Catalog, giá và bộ đếm (BQ1)}
+Các mart của BQ1 là những phép tổng hợp trực tiếp trên star schema: lần quan sát mới nhất của mỗi sản phẩm và người bán, giá đầu, cuối, nhỏ nhất,
+lớn nhất và trung bình theo ngày, phân vị giá theo danh mục, và số lần thay đổi của từng thuộc tính. Riêng bộ đếm hiển thị (counter) như số lượng
+đã bán cần xử lý cẩn thận: hệ thống không có dữ liệu đơn hàng, nên bộ đếm tăng không đồng nghĩa với một đơn hàng, và bộ đếm có thể bị đặt lại hoặc
+đổi ý nghĩa. Vì vậy, mỗi cặp quan sát liên tiếp của một bộ đếm được gán đúng một nhãn (\code{VALID}, \code{COUNTER_DECREASED}, \code{GAP_TOO_LONG}
+khi hai lần quan sát cách nhau quá 48 giờ, hoặc một trong các nhãn về giá trị thiếu và thay đổi ngữ nghĩa), và mart giữ cả giá trị chênh lệch thô lẫn
+nhãn hợp lệ.
+
+\subsection{Phát hiện bất thường (BQ2)}
+Một mức giá được coi là bất thường khi lệch xa lịch sử của \emph{chính} sản phẩm đó trong cửa sổ 14 ngày quan sát trước. Gọi $x$ là giá đang xét,
+$\tilde{x}$ là trung vị và $\mathrm{MAD} = \operatorname{median}(|x_i - \tilde{x}|)$ là độ lệch tuyệt đối trung vị của các mức giá trong cửa sổ.
+Điểm z bền vững (modified z-score) theo~\cite{iglewicz1993outliers} là
+\begin{equation}\label{eq:mad}
+  z = \frac{0{,}6745\,(x - \tilde{x})}{\mathrm{MAD}},
+\end{equation}
+và giá được gán nhãn \code{ANOMALOUS_HIGH} hoặc \code{ANOMALOUS_LOW} khi $|z| > 3{,}5$. Do giá trên sàn thường giữ nguyên nhiều ngày liên tiếp,
+MAD có thể bằng $0$; khi đó luật chuyển sang rào Tukey~\cite{tukey1977eda}:
+\begin{equation}\label{eq:iqr}
+  x \notin \left[\,p_{25} - 1{,}5\,\mathrm{IQR},\ p_{75} + 1{,}5\,\mathrm{IQR}\,\right], \qquad \mathrm{IQR} = p_{75} - p_{25}.
+\end{equation}
+Khi có ít hơn 7 ngày quan sát hoặc $\mathrm{IQR} = 0$, hệ thống không đưa ra phán quyết.
+
+Một ứng dụng phân tích khác trên cùng dữ liệu là đánh giá độ tin cậy của mức giảm giá hiển thị. Gọi $p$ là giá bán, $L$ là giá niêm yết và $R$ là giá
+thấp nhất của sản phẩm trong 30 ngày trước đó, theo quy tắc Omnibus của Liên minh châu Âu~\cite{eu2019omnibus}. Ba đại lượng sau được tính dưới dạng phân số:
+\begin{align}
+  d_{\text{disp}} &= \frac{L - p}{L} && \text{mức giảm sàn hiển thị,} \label{eq:disp}\\
+  d_{\text{eff}}  &= \frac{R - p}{R} && \text{mức giảm thực so với giá tham chiếu,} \label{eq:eff}\\
+  g &= d_{\text{disp}} - d_{\text{eff}} && \text{khoảng chênh của thông tin khuyến mãi.} \label{eq:gap}
+\end{align}
+Năm luật dựa trên các đại lượng này (liệt kê ở Bảng~\ref{tab:discount-rules}, Phụ lục~\ref{app:details}) mỗi luật mang một trọng số $w_k$, và điểm luật là
+\begin{equation}\label{eq:rule-score}
+  S = \min\Big(100,\ \sum_{k} w_k \cdot \mathbb{1}[\text{lý do } k \text{ được kích hoạt}]\Big).
+\end{equation}
+Isolation Forest~\cite{liu2008iforest} (cài đặt của scikit-learn~\cite{pedregosa2011sklearn}) chỉ được dùng để xếp hạng các dòng có giảm giá theo mức độ
+bất thường, nhằm chọn dòng cần xem xét thủ công trước; phán quyết luôn do luật đưa ra để mỗi kết luận có lý do kiểm chứng được.
+
+\subsection{Độ tươi và độ phủ (BQ3)}
+Độ tươi của một sản phẩm tại mốc \code{as_of} của lượt chạy là $a = t_{\text{as\_of}} - t_{\text{observed}}$; sản phẩm được gán nhãn \code{FRESH}
+khi $a \le 6$ giờ và \code{STALE} trong trường hợp ngược lại. Độ phủ của một nguồn trong ngày là tỉ lệ giữa số sản phẩm thực sự được quan sát và số sản
+phẩm đủ điều kiện, tức các sản phẩm đã từng được quan sát và chưa ngừng hoạt động. Hai chỉ số này, cùng tỉ lệ thành công và độ trễ của các yêu cầu thu thập,
+cho người quản trị biết một con số trên dashboard được đo từ khi nào và đại diện cho bao nhiêu phần của nguồn.
+
+% ---------------------------------------------------------------------
+\section{Tổng quan chức năng}\label{sec:functional}
+% ---------------------------------------------------------------------
+\subsection{Tác nhân}
+Hệ thống có năm tác nhân, gồm bốn nhóm người dùng thuộc hai nhóm quản trị và phân tích, cùng một tác nhân hệ thống là bộ lập lịch.
+Bảng~\ref{tab:actors} mô tả nhu cầu và giao diện của từng tác nhân; quan hệ giữa tác nhân và ca sử dụng được thể hiện ở Hình~\ref{fig:fig-2-0-use-case}.
+
+\begin{xltabular}{\linewidth}{@{}L{38mm}Y L{40mm}@{}}
+  \caption{Tác nhân và nhu cầu}\label{tab:actors}\\
+  \toprule
+  \textbf{Tác nhân} & \textbf{Nhu cầu} & \textbf{Giao diện} \\
+  \midrule
+  Nhà phân tích & catalog, lịch sử giá theo sản phẩm, người bán và danh mục; giá bất thường; độ tin cậy khuyến mãi & Superset \\
+  Người theo dõi thời gian thực & thay đổi về giá, tồn kho, giảm giá lớn ngay khi được thu thập & Kibana, Redis \\
+  Người vận hành & trạng thái thu thập, độ tươi, độ phủ, kết quả cổng chất lượng, cảnh báo & Grafana, giao diện Airflow \\
+  Kỹ sư dữ liệu & bổ sung nguồn, sửa bộ chuẩn hoá, chạy lại lịch sử, sao lưu và khôi phục & Airflow, công cụ dòng lệnh \\
+  Hệ thống lập lịch & kích hoạt thu thập, batch và bảo trì theo giờ, ngày, tuần & Airflow, hàng đợi thu thập \\
+  \bottomrule
+\end{xltabular}
+
+\diagramslot{fig-2-0-use-case}
+  {Biểu đồ use case tổng quát}
+  {Năm tác nhân ở hai bên; các use case UC01--UC08 ở giữa: phân tích catalog và giá, phát hiện bất thường, theo dõi thay đổi thời gian thực,
+   giám sát pipeline, chạy lại lịch sử, thêm nguồn, thu thập theo lịch, sao lưu/khôi phục.}
+  {vẽ mới (UML use case)}
+  {Biểu đồ use case tổng quát của hệ thống}
+
+\subsection{Đặc tả một số use case chính}
+Ba ca sử dụng được đặc tả chi tiết vì thể hiện ba năng lực cốt lõi của hệ thống: phân tích theo lô (UC01, Bảng~\ref{tab:uc01}), theo dõi thời gian thực
+(UC03, Bảng~\ref{tab:uc03}) và tính lại lịch sử (UC05, Bảng~\ref{tab:uc05}).
+
+\begin{xltabular}{\linewidth}{@{}L{32mm}Y@{}}
+  \caption{Đặc tả UC01 -- Phân tích catalog và giá}\label{tab:uc01}\\
+  \toprule
+  \textbf{Mục} & \textbf{Nội dung} \\
+  \midrule
+  Mã, tên & UC01 -- Phân tích catalog và giá \\
+  Tác nhân & Nhà phân tích \\
+  Tiền điều kiện & Có ít nhất một lượt chạy batch đã được đưa vào phục vụ \\
+  Luồng chính & (1) Nhà phân tích mở dashboard batch trên Superset. (2) Nhà phân tích lọc theo sàn, danh mục, người bán và khoảng ngày. (3) Hệ thống hiển thị
+               phân bố giá theo danh mục, các sản phẩm có thay đổi giá và các chỉ báo bất thường (giá bất thường, độ tin cậy khuyến mãi). (4) Nhà phân tích chọn
+               một sản phẩm để xem lịch sử giá theo ngày. \\
+  Luồng ngoại lệ & Nếu lượt chạy mới nhất không vượt qua cổng chất lượng, dashboard tiếp tục hiển thị lượt chạy hợp lệ gần nhất kèm mốc \code{as_of} của lượt chạy đó.
+                   Nếu sản phẩm thiếu lịch sử, các chỉ báo bất thường hiển thị trạng thái chưa đủ dữ liệu \\
+  Hậu điều kiện & Dữ liệu không thay đổi \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{32mm}Y@{}}
+  \caption{Đặc tả UC03 -- Theo dõi thay đổi thời gian thực}\label{tab:uc03}\\
+  \toprule
+  \textbf{Mục} & \textbf{Nội dung} \\
+  \midrule
+  Mã, tên & UC03 -- Theo dõi thay đổi thời gian thực \\
+  Tác nhân & Người theo dõi thời gian thực \\
+  Tiền điều kiện & Trình thu thập, Kafka, tầng speed và Elasticsearch đang hoạt động \\
+  Luồng chính & (1) Người dùng mở dashboard Kibana. (2) Hệ thống hiển thị các thay đổi mới nhất theo loại (giá, tồn kho, giảm giá lớn, đánh giá\ldots).
+               (3) Người dùng lọc theo sàn hoặc theo sản phẩm. (4) Người dùng xem độ tươi của từng nguồn. \\
+  Luồng ngoại lệ & Nếu tầng speed dừng, cảnh báo \code{speed-stale} được kích hoạt trên Grafana; khi tầng speed hoạt động trở lại, quá trình xử lý tiếp tục
+                   từ checkpoint và không có thay đổi nào bị mất. Bản tin không hợp lệ được chuyển vào hàng đợi lỗi (DLQ) mà không làm dừng truy vấn \\
+  Hậu điều kiện & Dữ liệu không thay đổi \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{32mm}Y@{}}
+  \caption{Đặc tả UC05 -- Chạy lại lịch sử}\label{tab:uc05}\\
+  \toprule
+  \textbf{Mục} & \textbf{Nội dung} \\
+  \midrule
+  Mã, tên & UC05 -- Chạy lại lịch sử \\
+  Tác nhân & Kỹ sư dữ liệu \\
+  Tiền điều kiện & Tầng Bronze còn đủ dữ liệu của khoảng thời gian cần chạy lại; bộ chuẩn hoá hoặc bộ phân tích cú pháp mới đã được triển khai \\
+  Luồng chính & (1) Kỹ sư kích hoạt DAG \code{marketplace_reprocess} với tham số \code{since} hoặc \code{rebuild}. (2) Hệ thống tạo một lượt chạy mới có cửa sổ ngày
+               dài hơn và dựng lại Silver, star schema và mart. (3) Lượt chạy được kiểm tra qua cổng chất lượng và đưa vào phục vụ như một lượt chạy thông thường. \\
+  Luồng ngoại lệ & Nếu lượt chạy không vượt qua cổng chất lượng, star schema được khôi phục về phiên bản đã chứng nhận và dashboard giữ nguyên dữ liệu cũ.
+                   Nếu một lượt chạy batch khác đang diễn ra, lượt chạy mới chờ tới khi được cấp khoá \\
+  Hậu điều kiện & Silver, star schema, mart và bộ nhớ đệm phản ánh logic mới cho toàn bộ khoảng thời gian đã chạy lại \\
+  \bottomrule
+\end{xltabular}
+
+\todo{Nếu GVHD yêu cầu: thêm biểu đồ phân rã cho UC thu thập và UC giám sát, và activity diagram cho UC05 (tham khảo cách trình bày của~\cite{anh2025recsys}).}
+
+\subsection{Yêu cầu chức năng}
+Từ các ca sử dụng trên, đồ án xác định 12 yêu cầu chức năng, trình bày trong Bảng~\ref{tab:fr} cùng thành phần hiện thực tương ứng.
+
+\begin{xltabular}{\linewidth}{@{}L{12mm}Y L{44mm}@{}}
+  \caption{Yêu cầu chức năng}\label{tab:fr}\\
+  \toprule
+  \textbf{Mã} & \textbf{Yêu cầu} & \textbf{Hiện thực} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Mã} & \textbf{Yêu cầu} & \textbf{Hiện thực} \\ \midrule
+  \endhead
+  FR-01 & Thu thập trang danh mục theo lịch có mức ưu tiên (tier), tôn trọng robots.txt và giới hạn tốc độ theo máy chủ. & hàng đợi thu thập (Mục~\ref{chap:ingest}) \\
+  FR-02 & Lưu nguyên vẹn mọi phản hồi, kể cả phản hồi lỗi, kèm mã kiểm tra (checksum). & Bronze/raw (Mục~\ref{sec:bronze}) \\
+  FR-03 & Giữ mọi trường của nguồn (trừ các trường PII đã khai báo), không lựa chọn trường khi thu thập (ELT). & Bronze/records \\
+  FR-04 & Chuẩn hoá mọi nguồn về một mô hình bản quan sát chung; tách các dòng lỗi vào vùng cách ly kèm lý do. & giai đoạn \code{silver} \\
+  FR-05 & Dựng star schema có SCD2 cho sản phẩm niêm yết, dùng chung cho mọi lượt chạy. & giai đoạn \code{dimensions}, \code{facts} \\
+  FR-06 & Dựng 12 mart theo lượt chạy, cắt tại mốc \code{as_of}, chỉ xét các dòng không phải quảng cáo. & giai đoạn \code{marts} \\
+  FR-07 & Chặn việc công bố khi một luật chất lượng bắt buộc không đạt; tiếp tục phục vụ phiên bản hợp lệ gần nhất. & giai đoạn \code{quality}, \code{publish}, \code{promote} \\
+  FR-08 & Phát hiện 7 loại thay đổi theo sản phẩm trong thời gian gần thực. & tầng speed (Mục~\ref{sec:speed}) \\
+  FR-09 & Truy ngược từ một con số trên dashboard về phản hồi HTTP gốc. & truy vết nguồn gốc (Mục~\ref{sec:lineage}) \\
+  FR-10 & Chạy lại một khoảng lịch sử hoặc dựng lại toàn bộ từ Bronze khi bộ phân tích cú pháp hoặc bộ chuẩn hoá thay đổi. & DAG \code{marketplace_reprocess} \\
+  FR-11 & Bổ sung một nguồn mới mà không phải sửa tầng batch, tầng speed hay công cụ vận hành. & \code{SourceSpec} \\
+  FR-12 & Sao lưu và khôi phục nhất quán giữa lake và bộ nhớ đệm. & \code{ops backup}/\code{restore} \\
+  \bottomrule
+\end{xltabular}
+
+% ---------------------------------------------------------------------
+\section{Yêu cầu phi chức năng}\label{sec:nfr}
+% ---------------------------------------------------------------------
+Bên cạnh các yêu cầu chức năng, hệ thống phải thoả mãn 10 yêu cầu phi chức năng ở Bảng~\ref{tab:nfr}. Mỗi yêu cầu có một ngưỡng đo lường cụ thể;
+cột cuối chỉ ra mục trình bày phép đo tương ứng ở Chương~\ref{chap:eval}.
+
+\begin{xltabular}{\linewidth}{@{}L{14mm}L{28mm}Y L{30mm}@{}}
+  \caption{Yêu cầu phi chức năng}\label{tab:nfr}\\
+  \toprule
+  \textbf{Mã} & \textbf{Thuộc tính} & \textbf{Mục tiêu} & \textbf{Đo ở} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Mã} & \textbf{Thuộc tính} & \textbf{Mục tiêu} & \textbf{Đo ở} \\ \midrule
+  \endhead
+  NFR-01 & Độ tươi của tầng batch & mart được đưa vào phục vụ mỗi giờ; cảnh báo khi lượt chạy được phục vụ gần nhất cũ hơn 2,5 giờ & Mục~\ref{sec:eval-fullrun} \\
+  NFR-02 & Độ trễ của tầng speed & thay đổi xuất hiện trên Kibana trong khoảng 1 phút sau khi được thu thập (chu kỳ kích hoạt 30 s) & Mục~\ref{sec:eval-fullrun}, \ref{sec:eval-speed} \\
+  NFR-03 & Tính chính xác & tầng batch và tầng speed dùng cùng định nghĩa bản quan sát; chạy lại không sinh bản ghi trùng & Mục~\ref{sec:eval-determinism} \\
+  NFR-04 & Khả năng phục hồi & sự cố của Kafka, Elasticsearch, Redis hoặc PostgreSQL không làm mất dữ liệu gốc & Mục~\ref{sec:eval-drills} \\
+  NFR-05 & Khả năng tái lập & một lượt chạy tái lập được trên đúng phiên bản star schema mà lượt chạy đó đã đọc & Mục~\ref{sec:eval-determinism} \\
+  NFR-06 & Thu thập có trách nhiệm & giãn cách $\ge$ 2 s cho mỗi yêu cầu tới một máy chủ (Tiki), $\ge$ 5 s (Lazada); không vượt cơ chế chống bot & Mục~\ref{sec:eval-crawl} \\
+  NFR-07 & Khả năng quan sát & mọi tầng có số đo, nhật ký và cảnh báo & Mục~\ref{chap:ops} \\
+  NFR-08 & Tài nguyên & hoạt động trên một máy tính xách tay, mỗi lượt chạy $\le$ 5--6 giờ & Mục~\ref{sec:eval-env} \\
+  NFR-09 & Khả năng chuyển đổi nền tảng & vị trí lưu trữ, định dạng bảng và phiên Spark đổi được bằng cấu hình, không sửa mã xử lý & Mục~\ref{sec:eval-portability} \\
+  NFR-10 & Khả năng bảo trì & luật phụ thuộc giữa các tầng mã nguồn được kiểm tra trong CI & Mục~\ref{sec:eval-tests} \\
+  \bottomrule
+\end{xltabular}
+
+\section{Ràng buộc và giả định}
+Thiết kế của hệ thống chịu một số ràng buộc. Về pháp lý và đạo đức, hệ thống chỉ thu thập dữ liệu công khai, tôn trọng robots.txt~\cite{rfc9309}
+(không tải được robots.txt thì coi như bị cấm), khai báo danh tính trong user-agent và không vượt qua captcha hay cơ chế chặn truy cập; vì lý do này
+Shopee không được thu thập. Về phần cứng, toàn bộ hệ thống chạy trên một máy cá nhân với Docker Desktop, mỗi lượt chạy liên tục tối đa khoảng 5--6 giờ.
+Về lưu trữ, lake (Delta Lake trên MinIO) là nơi lưu trữ chính thức, còn PostgreSQL chỉ là bộ nhớ đệm phục vụ và kho trạng thái vận hành.
+Mọi mốc thời gian của dữ liệu được biểu diễn theo giờ UTC.
+
+\section{Kết chương}
+Chương này đã chỉ ra ba khoảng trống của các giải pháp hiện có: không thể dựng lại lịch sử khi cấu trúc dữ liệu thay đổi, thiếu thông tin độ tươi,
+độ phủ và kiểm soát chất lượng cho người quản trị, và chưa đo độ trễ của đường xử lý thời gian thực. Trên cơ sở so sánh các kiến trúc, đồ án lựa chọn
+kiến trúc Lambda trên nền lakehouse, xác định hai nhóm người dùng với ba câu hỏi nghiệp vụ, định nghĩa các chỉ số bằng các công thức~\eqref{eq:mad}--\eqref{eq:rule-score},
+và xác định 12 yêu cầu chức năng cùng 10 yêu cầu phi chức năng có ngưỡng đo lường. Chương~\ref{chap:tech} sẽ trình bày các công nghệ được lựa chọn để hiện thực
+kiến trúc này.

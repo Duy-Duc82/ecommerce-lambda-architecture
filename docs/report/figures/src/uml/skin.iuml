@@ -1,0 +1,83 @@
+' Giao diện chung cho các biểu đồ UML của báo cáo: nét đen, nền nhạt, không bóng.
+' Màu lấy từ style.mjs (thu thập #00838f, lake #1565c0, batch #2e7d32, lỗi #c62828), chỉ dùng điểm xuyết.
+!$INK = "#212121"
+!$LINE = "#37474f"
+!$FILL = "#f5f7f8"
+!$CRAWL = "#e0f7fa"
+!$LAKE = "#e3f2fd"
+!$BATCH = "#e8f5e9"
+!$BAD = "#ffebee"
+!$GOOD = "#e8f5e9"
+
+skinparam shadowing false
+skinparam dpi 110
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam defaultFontColor $INK
+skinparam ArrowColor $LINE
+skinparam ArrowThickness 1.3
+skinparam ArrowFontSize 13
+skinparam RoundCorner 10
+skinparam padding 2
+skinparam Shadowing false
+skinparam NoteBackgroundColor #fffde7
+skinparam NoteBorderColor #9e9e9e
+skinparam NoteFontSize 13
+
+skinparam state {
+  BackgroundColor $FILL
+  BorderColor $LINE
+  BorderThickness 1.3
+  FontStyle bold
+  StartColor $INK
+  EndColor $INK
+}
+skinparam activity {
+  BackgroundColor $FILL
+  BorderColor $LINE
+  BorderThickness 1.2
+  DiamondBackgroundColor #ffffff
+  DiamondBorderColor $LINE
+  StartColor $INK
+  EndColor $INK
+  BarColor $INK
+}
+skinparam partition {
+  BorderColor #90a4ae
+  BackgroundColor #ffffff
+  FontStyle bold
+}
+skinparam usecase {
+  BackgroundColor $FILL
+  BorderColor $LINE
+  BorderThickness 1.2
+}
+skinparam actor {
+  BorderColor $INK
+  BackgroundColor #ffffff
+}
+skinparam rectangle {
+  BorderColor $LINE
+  BackgroundColor #ffffff
+  FontStyle bold
+}
+skinparam sequence {
+  LifeLineBorderColor #90a4ae
+  LifeLineBackgroundColor #ffffff
+  ParticipantBorderColor $LINE
+  ParticipantBackgroundColor $FILL
+  ParticipantFontStyle bold
+  DatabaseBorderColor $LINE
+  DatabaseBackgroundColor $LAKE
+  QueueBorderColor $LINE
+  QueueBackgroundColor $BAD
+  GroupBorderColor #78909c
+  GroupBackgroundColor #eceff1
+  GroupHeaderFontStyle bold
+  MessageAlign left
+  BoxBorderColor #b0bec5
+}
+skinparam database {
+  BorderColor $LINE
+  BackgroundColor $LAKE
+}

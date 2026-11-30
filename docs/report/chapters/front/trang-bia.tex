@@ -1,0 +1,53 @@
+% ---------------------------------------------------------------------
+%  Trang bìa và kiểm soát tài liệu
+% ---------------------------------------------------------------------
+%  Bìa theo kiểu đồ án Bách khoa: khung viền đôi, tên trường, logo,
+%  loại báo cáo, tên đề tài, sinh viên, GVHD kèm ô chữ ký, địa danh/thời gian.
+%  Mọi trường sửa trong main.tex (\University, \School, \StudentName, ...).
+%  Logo: đặt file figures/logo-hust.png (hoặc .pdf); thiếu thì hiện ô trống.
+\newgeometry{top=24mm,bottom=24mm,left=26mm,right=26mm}
+\begin{titlepage}
+  \thispagestyle{empty}
+  \linespread{1}\selectfont\setlength{\parskip}{0pt}\setlength{\parindent}{0pt}
+  \begin{tikzpicture}[remember picture,overlay]
+    \draw[line width=2.2pt,color=CoverFrame]
+      ([xshift=14mm,yshift=-14mm]current page.north west) rectangle
+      ([xshift=-14mm,yshift=14mm]current page.south east);
+    \draw[line width=0.6pt,color=CoverFrame]
+      ([xshift=16.5mm,yshift=-16.5mm]current page.north west) rectangle
+      ([xshift=-16.5mm,yshift=16.5mm]current page.south east);
+  \end{tikzpicture}%
+  \centering\fontsize{13}{16}\selectfont
+
+  {\bfseries\fontsize{15}{18}\selectfont \University}\\[3pt]
+  {\bfseries \School}\\[2pt]
+  \rule{55mm}{0.6pt}\\[12mm]
+
+  \IfFileExists{figures/logo-hust.pdf}{\includegraphics[height=32mm]{logo-hust.pdf}}{%
+  \IfFileExists{figures/logo-hust.png}{\includegraphics[height=32mm]{logo-hust.png}}{%
+    \tikz\node[draw=muted,dashed,minimum width=26mm,minimum height=32mm,align=center,
+               font=\small\color{muted}]{LOGO\\[2pt]\texttt{figures/}\\\texttt{logo-hust.png}};}}\\[8mm]
+
+  {\bfseries\fontsize{24}{30}\selectfont \ReportType}\\[10mm]
+
+  \parbox{0.92\linewidth}{\centering\bfseries\fontsize{17}{23}\selectfont\color{CoverTitle} \MakeUppercase{\DocTitle}}\\[5mm]
+  {\fontsize{14}{18}\selectfont \DocSubtitle}\\[12mm]
+
+  \begin{minipage}{0.86\linewidth}
+    \raggedright\fontsize{13}{17}\selectfont
+    {\bfseries\MakeUppercase{\StudentName}}\\
+    MSSV: \StudentId\\
+    \StudentEmail\\[6mm]
+    {\bfseries Ngành} \Major\\[6mm]
+    \begin{tabular}{@{}p{62mm}@{\hspace{6mm}}p{62mm}@{}}
+      {\bfseries Giảng viên hướng dẫn:} & \centering{\bfseries Chữ ký của GVHD} \tabularnewline
+      \Supervisor & \tabularnewline[16mm]
+    \end{tabular}\\[4mm]
+    {\bfseries Khoa:} \Department\\
+    {\bfseries Trường:} \SchoolShort
+  \end{minipage}
+
+  \vfill
+  {\bfseries \PlaceDate}
+\end{titlepage}
+\restoregeometry

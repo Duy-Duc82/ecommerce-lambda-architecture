@@ -1,0 +1,40 @@
+\section{Hạt dữ liệu và PostgreSQL}
+Mục này bổ sung cho Mục~\ref{chap:storage}: Bảng~\ref{tab:grain} theo dõi ý nghĩa của ``một dòng'' qua các tầng, dùng để đối chiếu số dòng khi
+kiểm tra chất lượng; Bảng~\ref{tab:pg-schemas} và Hình~\ref{fig:fig-3-6-er-audit} mô tả vai trò của PostgreSQL, vốn không giữ dữ liệu phân tích lâu dài.
+
+\begin{xltabular}{\linewidth}{@{}L{48mm}L{50mm}Y@{}}
+  \caption{Hạt dữ liệu qua các tầng}\label{tab:grain}\\
+  \toprule
+  \textbf{Tầng} & \textbf{Một dòng là} & \textbf{Số dòng tương đối} \\
+  \midrule
+  Bronze/raw & Một phản hồi của một trang (1 phần HTML cộng các phần XHR) & 1 cho mỗi tác vụ \\
+  Bronze/records & Một dòng nguồn hoặc một ngữ cảnh trang & Tối đa 40 + 1 cho mỗi trang Tiki \\
+  Kafka \code{records.v1} & Một dòng sản phẩm & Như trên, trừ ngữ cảnh trang \\
+  Silver \code{offer_observations_v2} & Một bản quan sát hợp lệ, gồm cả quảng cáo & Không vượt số dòng sản phẩm \\
+  \code{fact_offer_observation} & Một lần thấy đã khử trùng lặp & Bằng Silver sau khử trùng lặp \\
+  \code{fact_price_snapshot_daily} & Sản phẩm $\times$ ngày $\times$ tiền tệ, không quảng cáo & Giảm theo số lần thấy mỗi ngày \\
+  mart \code{offer_current} & Một sản phẩm & Bằng số sản phẩm khác nhau \\
+  \code{marketplace.changes.v1} & Một thay đổi đã phát hiện & Chỉ phát sinh khi khác lần trước \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{22mm}Y@{}}
+  \caption{Các schema trong PostgreSQL}\label{tab:pg-schemas}\\
+  \toprule
+  \textbf{Schema} & \textbf{Vai trò} \\
+  \midrule
+  \code{audit} & Trạng thái vận hành: hàng đợi thu thập, lượt thu thập và lần thử, circuit breaker, lượt chạy batch, kết quả kiểm tra chất lượng, phiên bản cache, số đo của tầng speed (Phụ lục~\ref{app:audit}) \\
+  \code{cache} & 12 bảng \code{marketplace_*} chứa dữ liệu của đúng một lượt chạy, là lượt chạy mà con trỏ \code{current.json} đang trỏ tới \\
+  \code{staging} & Bảng tạm của lần công bố đang diễn ra \\
+  \bottomrule
+\end{xltabular}
+
+Cơ sở dữ liệu siêu dữ liệu của Airflow là một database riêng trên cùng máy chủ PostgreSQL. Trong schema \code{audit}, phía thu thập có hai khoá ngoại thật
+(mỗi lần thử HTTP thuộc một lượt thu thập và một tác vụ trong hàng đợi), còn phía batch chỉ tham chiếu lượt chạy qua \code{run_id} (nét đứt trong
+Hình~\ref{fig:fig-3-6-er-audit}).
+
+\diagramslot{fig-3-6-er-audit}
+  {ER schema \texttt{audit}}
+  {Hai khung: thu thập (frontier, lượt thu thập, lần thử, trạng thái nguồn) với hai khoá ngoại thật; batch (lượt chạy, kết quả chất lượng, phiên bản cache) nối bằng \texttt{run\_id} nét đứt.}
+  {\texttt{figures/src/er/audit.dbml} (từ \texttt{scripts/init\_postgres.sql})}
+  {Các bảng chính của schema \texttt{audit} trong PostgreSQL}

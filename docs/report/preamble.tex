@@ -1,5 +1,5 @@
 % =====================================================================
-%  preamble.tex — gói, phông, màu, macro dùng chung cho báo cáo hệ thống
+%  preamble.tex — định dạng ĐATN theo mẫu HUST và macro dùng chung
 %  Biên dịch bằng XeLaTeX hoặc LuaLaTeX (Overleaf: Menu > Compiler > XeLaTeX).
 % =====================================================================
 \usepackage{iftex}
@@ -8,20 +8,26 @@
     {Tai lieu dung fontspec de hien thi tieng Viet.}
 \fi
 
-% ---------- Trang, phông, ngôn ngữ ----------
-\usepackage[a4paper,top=25mm,bottom=25mm,left=25mm,right=22mm,headheight=14pt]{geometry}
+% ---------- Trang, phông, ngôn ngữ (theo mẫu ĐATN HUST) ----------
+%  A4; lề trái 3 cm, phải 2 cm, trên 2 cm, dưới 2,5 cm; Times 13 pt; giãn dòng 1,2;
+%  đoạn văn căn đều hai bên, thụt đầu dòng 1 cm, cách đoạn 6 pt; chữ đen.
+\usepackage[fontsize=13pt]{scrextend}
+\usepackage[a4paper,top=20mm,bottom=25mm,left=30mm,right=20mm,
+            includefoot,footskip=12mm]{geometry}
 \usepackage{fontspec}
-\setmainfont{texgyrepagella}[
-  Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
-  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\IfFontExistsTF{Times New Roman}
+  {\setmainfont{Times New Roman}}
+  {\setmainfont{texgyretermes}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+     ItalicFont=*-italic, BoldItalicFont=*-bolditalic]}
 \setsansfont{texgyreheros}[
   Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
   ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
 \setmonofont{lmmono10}[
   Extension=.otf, UprightFont=*-regular, ItalicFont=*-italic,
-  BoldFont=lmmonolt10-bold, Scale=0.92]
+  BoldFont=lmmonolt10-bold, Scale=0.88]
 \usepackage{polyglossia}
 \setdefaultlanguage{vietnamese}
+\linespread{1.2}
 
 % ---------- Gói nội dung ----------
 \usepackage{amsmath,amssymb}
@@ -36,26 +42,52 @@
 \usepackage{caption}
 \usepackage{fancyhdr}
 \usepackage{titlesec}
+\usepackage{titletoc}
+\usepackage{etoolbox}
+\usepackage{indentfirst}
 \usepackage{tcolorbox}
 \tcbuselibrary{skins,breakable}
 \usepackage{url}
+\usepackage{csquotes}
+\usepackage[backend=biber,style=ieee,sorting=none]{biblatex}
+\addbibresource{references.bib}
 \usepackage[hidelinks,unicode,bookmarksnumbered]{hyperref}
 
-\setlist{itemsep=2pt,topsep=4pt,parsep=0pt}
-\setlength{\parindent}{0pt}
+% ---------- Đoạn văn ----------
+\setlength{\parindent}{1cm}
+\setlength{\parskip}{6pt}
 \setlength{\emergencystretch}{3em}
 \tolerance=2000
-\setlength{\parskip}{5pt plus 1pt}
-\renewcommand{\arraystretch}{1.18}
-\captionsetup{font=small,labelfont=bf,labelsep=period,justification=centering}
-\captionsetup[table]{position=top,skip=4pt}
+\raggedbottom
+\setlist{itemsep=2pt,topsep=4pt,parsep=0pt,leftmargin=1.6cm}
+\setlist[itemize,1]{label=--}
+\setlist[enumerate,1]{label=\arabic*)}
+
+% ---------- Bảng: chữ 11 pt, giãn dòng đơn, căn đều độ rộng ----------
+\renewcommand{\arraystretch}{1.25}
+\setlength{\tabcolsep}{5pt}
+\AtBeginEnvironment{xltabular}{\fontsize{11}{13.5}\selectfont}
+
+% ---------- Chú thích: "Hình 2.1 ..." dưới hình, "Bảng 2.1 ..." trên bảng ----------
+\captionsetup{font={small},labelfont=bf,labelsep=space,format=plain,justification=centerlast,skip=6pt}
+\captionsetup[table]{position=top}
+\DeclareCaptionLabelFormat{hust}{#1 #2}
+\captionsetup{labelformat=hust}
+\gappto\captionsvietnamese{%
+  \renewcommand{\figurename}{Hình}%
+  \renewcommand{\tablename}{Bảng}%
+  \renewcommand{\contentsname}{Mục lục}%
+  \renewcommand{\listfigurename}{Danh mục hình vẽ}%
+  \renewcommand{\listtablename}{Danh mục bảng biểu}%
+  \renewcommand{\chaptername}{Chương}%
+  \renewcommand{\appendixname}{Phụ lục}}
 \graphicspath{{figures/}}
 
-% ---------- Màu theo tầng (giống quy ước trong docs/system/README.md) ----------
-\definecolor{brand}{HTML}{1E3A8A}
+% ---------- Màu: văn bản đen; xám chỉ cho ô hình trống ----------
 \definecolor{muted}{HTML}{6B7280}
-\colorlet{CoverFrame}{brand}   % màu khung viền đôi của bìa
-\colorlet{CoverTitle}{brand}   % màu tên đề tài trên bìa
+\colorlet{CoverFrame}{black}
+\colorlet{CoverTitle}{black}
+% Màu theo tầng: chỉ dùng trong sơ đồ (nếu vẽ bằng TikZ), không dùng cho chữ.
 \definecolor{layerSource}{HTML}{E5E7EB}
 \definecolor{layerIngest}{HTML}{DBEAFE}
 \definecolor{layerLake}{HTML}{FEF3C7}
@@ -65,25 +97,42 @@
 \definecolor{layerServe}{HTML}{DCFCE7}
 \definecolor{layerOps}{HTML}{CCFBF1}
 
-% ---------- Tiêu đề chương, đầu trang ----------
-\titleformat{\chapter}[display]
-  {\sffamily\bfseries\color{brand}}{\large\MakeUppercase{\chaptertitlename}\ \thechapter}
-  {4pt}{\Huge}[\vspace{2pt}{\color{brand}\titlerule[1pt]}]
-\titlespacing*{\chapter}{0pt}{-10pt}{18pt}
-\titleformat{\section}{\sffamily\Large\bfseries\color{brand}}{\thesection}{0.6em}{}
-\titleformat{\subsection}{\sffamily\large\bfseries}{\thesubsection}{0.6em}{}
-\titleformat{\subsubsection}{\sffamily\normalsize\bfseries}{\thesubsubsection}{0.6em}{}
+% ---------- Tiêu đề ----------
+%  Chương:  "CHƯƠNG 1. GIỚI THIỆU ĐỀ TÀI", in hoa, đậm, 16 pt, căn giữa, trang mới.
+%  Mục 1.1: đậm 14 pt; mục 1.1.1: đậm 13 pt; mục 1.1.1.1: đậm nghiêng 13 pt.
+\titleformat{\chapter}[block]
+  {\centering\bfseries\fontsize{16}{20}\selectfont}
+  {\MakeUppercase{\chaptertitlename}\ \thechapter.}{0.4em}{\MakeUppercase}
+\titleformat{name=\chapter,numberless}[block]
+  {\centering\bfseries\fontsize{16}{20}\selectfont}{}{0pt}{\MakeUppercase}
+\titlespacing{\chapter}{0pt}{0pt}{24pt}
+\titleformat{\section}{\bfseries\fontsize{14}{17}\selectfont}{\thesection}{0.6em}{}
+\titlespacing{\section}{0pt}{12pt}{6pt}
+\titleformat{\subsection}{\bfseries\fontsize{13}{16}\selectfont}{\thesubsection}{0.6em}{}
+\titlespacing{\subsection}{0pt}{10pt}{4pt}
+\titleformat{\subsubsection}{\bfseries\itshape\fontsize{13}{16}\selectfont}{\thesubsubsection}{0.6em}{}
+\titlespacing{\subsubsection}{0pt}{8pt}{2pt}
 \setcounter{secnumdepth}{3}
 \setcounter{tocdepth}{2}
 
+% Mục lục: chương in hoa, đậm; có dấu chấm dẫn tới số trang.
+\titlecontents{chapter}[0pt]{\addvspace{6pt}\bfseries}
+  {\MakeUppercase{\chaptername}\ \thecontentslabel.\ \MakeUppercase}{\MakeUppercase}
+  {\titlerule*[0.6pc]{.}\contentspage}
+\titlecontents{section}[1.2cm]{}{\contentslabel{1.0cm}}{}{\titlerule*[0.6pc]{.}\contentspage}
+\titlecontents{subsection}[2.4cm]{}{\contentslabel{1.2cm}}{}{\titlerule*[0.6pc]{.}\contentspage}
+\titlecontents{figure}[0pt]{}{\figurename\ \thecontentslabel\quad}{}{\titlerule*[0.6pc]{.}\contentspage}
+\titlecontents{table}[0pt]{}{\tablename\ \thecontentslabel\quad}{}{\titlerule*[0.6pc]{.}\contentspage}
+
+% Mục lục, danh mục hình/bảng: giãn dòng đơn, không cách đoạn.
+\newcommand{\compactlists}{\begingroup\setlength{\parskip}{0pt}\linespread{1.1}\selectfont\tableofcontents\listoffigures\listoftables\endgroup}
+
+% ---------- Đầu, chân trang: chỉ số trang, căn giữa chân trang ----------
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\small\sffamily\color{muted}\DocShortTitle}
-\fancyhead[R]{\small\sffamily\color{muted}\leftmark}
-\fancyfoot[L]{\small\sffamily\color{muted}\DocId\ · v\DocVersion}
-\fancyfoot[R]{\small\sffamily\thepage}
-\renewcommand{\headrulewidth}{0.4pt}
-\fancypagestyle{plain}{\fancyhf{}\fancyfoot[R]{\small\sffamily\thepage}\renewcommand{\headrulewidth}{0pt}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
 
 % ---------- Macro ----------
 % \code{...}: định danh trong code, tự xuống dòng tại / . _ - :
@@ -107,7 +156,16 @@
 \ExplSyntaxOff
 \newcommand{\ra}{\ensuremath{\rightarrow}}
 \newcommand{\cmark}{\ensuremath{\checkmark}}
-\newcommand{\src}[1]{{\small\color{muted}(nguồn: \code{#1})}}
+% \src{...}: đường dẫn mã nguồn của một mục. Bản ĐATN không in ra (hội đồng không đọc mã);
+% đổi \SrcVisibletrue để hiện lại khi cần đối chiếu.
+\newif\ifSrcVisible \SrcVisiblefalse
+\newcommand{\src}[1]{\ifSrcVisible{\small\color{muted}(nguồn: \code{#1})}\fi}
+
+% \todo{...}: chỗ còn thiếu số liệu/nội dung, phải xử lý trước khi nộp.
+% Đổi \ShowTodosfalse để ẩn toàn bộ khi in bản cuối (sẽ còn để trống, nên xoá hết trước).
+\newif\ifShowTodos \ShowTodostrue
+\newcommand{\todo}[1]{\ifShowTodos{\par\noindent\fcolorbox{red!60!black}{red!6}{%
+  \parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small\textbf{\color{red!60!black}CẦN BỔ SUNG:} #1}}\par}\fi}
 
 % Cột bảng
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
@@ -116,12 +174,12 @@
 \newcolumntype{Z}{>{\centering\arraybackslash}X}
 
 % Hộp ghi chú
-\newtcolorbox{notebox}[1][Ghi chú]{enhanced,breakable,colback=layerIngest!45,colframe=brand!70,
-  boxrule=0.5pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,
-  fonttitle=\sffamily\bfseries\small,title=#1}
-\newtcolorbox{riskbox}[1][Rủi ro]{enhanced,breakable,colback=layerKafka!50,colframe=red!55!black,
-  boxrule=0.5pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,
-  fonttitle=\sffamily\bfseries\small,title=#1}
+\newtcolorbox{notebox}[1][Ghi chú]{enhanced,breakable,colback=white,colframe=black,
+  boxrule=0.5pt,arc=0pt,left=6pt,right=6pt,top=4pt,bottom=4pt,coltitle=black,colbacktitle=black!8,
+  fonttitle=\bfseries\small,title=#1}
+\newtcolorbox{riskbox}[1][Lưu ý]{enhanced,breakable,colback=white,colframe=black,
+  boxrule=0.5pt,arc=0pt,left=6pt,right=6pt,top=4pt,bottom=4pt,coltitle=black,colbacktitle=black!8,
+  fonttitle=\bfseries\small,title=#1}
 
 % ---------------------------------------------------------------------
 % \diagramslot{<tên file>}{<tiêu đề ngắn>}{<ý chính>}{<spec>}{<chú thích>}
@@ -137,13 +195,18 @@
       at (current bounding box.south east) {figures/\detokenize\expandafter{\SlotFile}};
   \end{tikzpicture}}
 \newcommand{\SlotFile}{}
+% \figw, \figh: khung tối đa của hình. Sơ đồ rộng tràn lề một chút:
+%   {\setlength{\figw}{1.15\linewidth}\diagramslot{...}}
+\newlength{\figw}\setlength{\figw}{\linewidth}
+\newlength{\figh}\setlength{\figh}{0.85\textheight}
+\newcommand{\figimg}[1]{\makebox[\linewidth][c]{\includegraphics[width=\figw,height=\figh,keepaspectratio]{#1}}}
 \newcommand{\diagramslotH}[6]{% #1 chiều cao ô trống
   \begin{figure}[htbp]
     \centering
     \renewcommand{\SlotFile}{#2}%
-    \IfFileExists{figures/#2.pdf}{\includegraphics[width=\linewidth,height=0.5\textheight,keepaspectratio]{#2.pdf}}{%
-    \IfFileExists{figures/#2.png}{\includegraphics[width=\linewidth,height=0.5\textheight,keepaspectratio]{#2.png}}{%
-    \IfFileExists{figures/#2.jpg}{\includegraphics[width=\linewidth,height=0.5\textheight,keepaspectratio]{#2.jpg}}{%
+    \IfFileExists{figures/#2.pdf}{\figimg{#2.pdf}}{%
+    \IfFileExists{figures/#2.png}{\figimg{#2.png}}{%
+    \IfFileExists{figures/#2.jpg}{\figimg{#2.jpg}}{%
       \slotbox{#3}{#4}{#5}{#1}}}}
     \caption[#3]{#6}
     \label{fig:#2}

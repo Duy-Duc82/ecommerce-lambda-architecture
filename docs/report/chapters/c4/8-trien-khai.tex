@@ -1,0 +1,36 @@
+% =====================================================================
+\section{Triển khai và hạ tầng}\label{chap:deploy}
+% =====================================================================
+\src{compose/docker-compose.yml, compose/docker-compose.observability.yml, env/, scripts/mp.ps1}
+
+Toàn bộ hệ thống được triển khai và vận hành cục bộ bằng Docker Compose trên một máy cá nhân. Mục này trình bày các môi trường triển khai và cách tổ
+chức Docker Compose theo profile.
+
+\subsection{Môi trường triển khai}
+Bảng~\ref{tab:environments} liệt kê hai môi trường. Môi trường cục bộ chứa mọi tầng của hệ thống và được dùng cho cả phát triển lẫn thực nghiệm;
+môi trường smoke thay sàn thật bằng một trang giả để kiểm thử không cần mạng.
+
+\begin{xltabular}{\linewidth}{@{}L{30mm}Y L{44mm}@{}}
+  \caption{Các môi trường triển khai}\label{tab:environments}\\
+  \toprule
+  \textbf{Môi trường} & \textbf{Mô tả} & \textbf{Mục đích} \\
+  \midrule
+  Cục bộ (Docker Compose) & mọi tầng chạy trên một máy; mỗi bộ dịch vụ (stack) là một compose project riêng, cấu hình từ \code{env/base.env}, \code{env/ports.<stack>.env} và \code{env/<stack>.env} & phát triển, chạy toàn luồng, trình diễn \\
+  Smoke & profile \code{smoke} với dịch vụ \code{stub-source} đóng vai sàn giả (cổng 8000) & kiểm thử khói và diễn tập sự cố không cần mạng \\
+  \bottomrule
+\end{xltabular}
+
+\subsection{Triển khai cục bộ bằng Docker Compose theo profile}
+Hình~\ref{fig:fig-1-3-trien-khai-local} mô tả cách tổ chức các dịch vụ cục bộ. Một nhóm dịch vụ lõi luôn chạy (Kafka, MinIO, PostgreSQL, Redis,
+Elasticsearch); mỗi profile bật thêm một nhóm dịch vụ cho một chức năng, và các giai đoạn batch được Airflow khởi chạy trong container riêng thông qua
+\code{DockerOperator}. Danh sách profile và các dịch vụ thuộc mỗi profile được trình bày ở Bảng~\ref{tab:profiles} (Phụ lục~\ref{app:details}).
+
+\diagramslot{fig-1-3-trien-khai-local}
+  {Triển khai local: Docker Compose theo profile}
+  {Lõi luôn chạy (kafka, minio, postgres-dw, redis, elasticsearch); mỗi profile bật thêm một nhóm service; batch được Airflow gọi bằng DockerOperator.}
+  {Hình 1.3 — \texttt{docs/system/01-tong-quan.md} §1.6 (14 node)}
+  {Triển khai cục bộ bằng Docker Compose, mỗi stack là một compose project riêng}
+
+Mỗi dịch vụ chạy đúng một bản, phù hợp với ràng buộc tài nguyên của một máy cá nhân, và mỗi container được gắn nhãn tầng (\code{ecomdata.layer}) để hệ
+thống giám sát nhận diện. Các thao tác vận hành hằng ngày như khởi động, dừng, sao lưu và diễn tập sự cố được gom vào một kịch bản dòng lệnh duy nhất
+(Bảng~\ref{tab:mp-verbs}, Phụ lục~\ref{app:details}).

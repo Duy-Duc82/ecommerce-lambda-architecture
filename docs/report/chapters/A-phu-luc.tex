@@ -1,6 +1,9 @@
 % =====================================================================
 \chapter{Tóm tắt quyết định kiến trúc (ADR)}\label{app:adr}
 % =====================================================================
+Các quyết định kiến trúc quan trọng của hệ thống được ghi lại dưới dạng bản ghi quyết định kiến trúc (ADR), mỗi bản nêu bối cảnh, quyết định và hệ quả.
+Bảng~\ref{tab:adr} tóm tắt chín ADR theo thứ tự thời gian.
+
 \begin{xltabular}{\linewidth}{@{}L{11mm}L{42mm}L{19mm}Y@{}}
   \caption{Danh mục ADR}\label{tab:adr}\\
   \toprule
@@ -24,6 +27,9 @@
 % =====================================================================
 \chapter{Bảng audit vận hành}\label{app:audit}
 % =====================================================================
+Bảng~\ref{tab:audit-tables} liệt kê các bảng trong schema \code{audit} của PostgreSQL, thành phần ghi vào mỗi bảng và ý nghĩa của một dòng
+(Mục~\ref{chap:ops}).
+
 \begin{xltabular}{\linewidth}{@{}L{52mm}L{28mm}Y@{}}
   \caption{Bảng trong schema \texttt{audit}}\label{tab:audit-tables}\\
   \toprule
@@ -38,13 +44,15 @@
   \code{marketplace_cache_version} & stage \code{publish} & run đang nằm trong cache \\
   \code{marketplace_speed_batch} & speed & một micro-batch: \code{input = invalid + applied + duplicate + late}, thời gian từng sink, latency p50/p95/max \\
   \code{marketplace_stream_progress} & speed & tiến độ query (offset, rows/s) \\
+  \code{storage_snapshot} & \code{ops}, DAG bảo trì & một lần đo dung lượng lưu trữ \\
   \bottomrule
 \end{xltabular}
 
 % =====================================================================
 \chapter{Tham số cấu hình chính}\label{app:config}
 % =====================================================================
-Cấu hình nạp bởi \code{settings/load_settings()} từ biến môi trường (\code{env/base.env}, \code{env/<stack>.env}).
+Cấu hình của hệ thống được nạp từ biến môi trường thông qua hàm \code{load_settings()} của \code{ecomdata.settings}, với giá trị mặc định khai báo trong mã,
+giá trị chung của các stack trong \code{env/base.env} và giá trị riêng của từng stack trong \code{env/<stack>.env}. Bảng~\ref{tab:env} liệt kê các biến thường được điều chỉnh.
 
 \begin{xltabular}{\linewidth}{@{}L{70mm}Y@{}}
   \caption{Biến môi trường thường chỉnh}\label{tab:env}\\
@@ -58,54 +66,57 @@ Cấu hình nạp bởi \code{settings/load_settings()} từ biến môi trườ
   \code{MARKETPLACE_RAW_RETENTION_DAYS} & số ngày giữ Bronze/raw (30) \\
   \code{MARKETPLACE_COUNTER_MAX_GAP_SECONDS} & khoảng cách tối đa giữa hai lần thấy để delta counter hợp lệ (172.800) \\
   \code{MARKETPLACE_CRAWL_AUDIT_SOURCE} & \code{lake} (mặc định) hoặc \code{postgres} \\
-  \code{DATA_LAKE_PROFILE} & một trong \code{local}, \code{minio}, \code{s3}, \code{r2}, \code{b2}; stack Docker dùng \code{minio}, Databricks dùng \code{s3} \\
-  \code{SPARK_RUNTIME} & \code{local} hoặc \code{databricks} \\
-  \code{DATA_LAKE_TABLE_FORMAT} & \code{delta} (mặc định) \\
+  \code{DATA_LAKE_PROFILE} & một trong \code{local}, \code{minio}, \code{s3}, \code{r2}, \code{b2}; stack Docker Compose dùng \code{minio} \\
+  \code{SPARK_RUNTIME} & \code{local} (mặc định, hệ thống tự dựng phiên Spark) hoặc \code{databricks} (dùng phiên do nền tảng cung cấp) \\
+  \code{DATA_LAKE_TABLE_FORMAT} & \code{delta} (mặc định) hoặc \code{parquet}; star schema luôn dùng Delta \\
   \bottomrule
 \end{xltabular}
 
 % =====================================================================
-\chapter{Danh mục sơ đồ và biểu đồ cần vẽ}\label{app:figures}
+% Phụ lục làm việc: chỉ in khi \ShowTodostrue; bản nộp sẽ tự ẩn.
+\ifShowTodos
+\chapter{Danh mục sơ đồ và biểu đồ}\label{app:figures}
 % =====================================================================
-Mỗi dòng là một ô trống trong báo cáo. Vẽ theo spec ở cột ``Spec'' (bảng node, cạnh, màu, caption trong \code{docs/system/}),
-xuất ra PDF (vector, khuyến nghị) hoặc PNG $\ge$ 2000 px chiều ngang, lưu vào \code{docs/report/figures/} đúng tên file.
-Lần biên dịch sau, ô trống tự được thay bằng hình. Màu và hình dạng theo quy ước ở phần Kiểm soát tài liệu.
+Mọi hình được sinh từ mã nguồn trong \code{docs/report/figures/src/} và lưu thành PDF vector trong \code{docs/report/figures/}.
+Sơ đồ kiến trúc dùng Graphviz (\code{@viz-js/viz}), biểu đồ UML dùng PlantUML, sơ đồ ER đọc file DBML (dán được vào dbdiagram.io),
+biểu đồ số liệu dùng matplotlib; SVG được chuyển sang PDF bằng Edge hoặc Chrome chạy headless (\code{svg2pdf.mjs}).
 
-\begin{xltabular}{\linewidth}{@{}C{12mm}L{58mm}L{18mm}Y@{}}
-  \caption{Sơ đồ và biểu đồ cần vẽ}\label{tab:figure-slots}\\
+\begin{xltabular}{\linewidth}{@{}C{12mm}L{55mm}L{42mm}Y@{}}
+  \caption{Sơ đồ, biểu đồ và mã nguồn sinh ra chúng}\label{tab:figure-slots}\\
   \toprule
-  \textbf{Hình} & \textbf{Tên file (\code{figures/})} & \textbf{Spec} & \textbf{Nội dung} \\
+  \textbf{Hình} & \textbf{Tên file (\code{figures/})} & \textbf{Nguồn (\code{figures/src/})} & \textbf{Nội dung} \\
   \midrule
   \endfirsthead
-  \toprule \textbf{Hình} & \textbf{Tên file} & \textbf{Spec} & \textbf{Nội dung} \\ \midrule
+  \toprule \textbf{Hình} & \textbf{Tên file} & \textbf{Nguồn} & \textbf{Nội dung} \\ \midrule
   \endhead
-  \ref{fig:fig-1-1-toan-canh-lambda} & \code{fig-1-1-toan-canh-lambda} & 1.1 & toàn cảnh Lambda \\
-  \ref{fig:fig-1-2-tang-module} & \code{fig-1-2-tang-module} & 1.2 & tầng module \\
-  \ref{fig:fig-3-1-vong-doi-task} & \code{fig-3-1-vong-doi-task} & 3.1 & state diagram task frontier \\
-  \ref{fig:fig-4-3-sequence-thu-thap} & \code{fig-4-3-sequence-thu-thap} & 4.3 & sequence một lượt thu thập \\
-  \ref{fig:fig-2-3-star-schema} & \code{fig-2-3-star-schema} & 2.3 & ER star schema \\
-  \ref{fig:fig-3-3-scd2-listing} & \code{fig-3-3-scd2-listing} & 3.3 & SCD2 \code{dim_product_listing} \\
-  \ref{fig:fig-2-1-luong-du-lieu} & \code{fig-2-1-luong-du-lieu} & 2.1 & luồng dữ liệu H1--H9 \\
-  \ref{fig:fig-2-2-stage-silver} & \code{fig-2-2-stage-silver} & 2.2 & stage silver \\
-  \ref{fig:fig-2-4-quality-publish-promote} & \code{fig-2-4-quality-publish-promote} & 2.4 & quality, publish, promote \\
-  \ref{fig:fig-3-2-speed-queries} & \code{fig-3-2-speed-queries} & 3.2 & hai query speed \\
-  \ref{fig:fig-4-4-speed-lakehouse} & \code{fig-4-4-speed-lakehouse} & 4.4 & speed lakehouse \\
-  \ref{fig:fig-3-4-cay-quyet-dinh-anomaly} & \code{fig-3-4-cay-quyet-dinh-anomaly} & 3.4 & cây quyết định giá bất thường \\
-  \ref{fig:fig-4-1-ban-do-pipeline} & \code{fig-4-1-ban-do-pipeline} & 4.1 & bản đồ pipeline \\
-  \ref{fig:fig-4-2-gantt-mot-gio} & \code{fig-4-2-gantt-mot-gio} & 4.2 & Gantt một giờ vận hành \\
-  \ref{fig:fig-4-5-dag-marketplace-batch} & \code{fig-4-5-dag-marketplace-batch} & 4.5 & DAG batch \\
-  \ref{fig:fig-4-6-state-machine-run} & \code{fig-4-6-state-machine-run} & 4.6 & state machine run \\
-  \ref{fig:fig-3-5-quyet-dinh-quality} & \code{fig-3-5-quyet-dinh-quality} & 3.5 & quyết định cổng chất lượng \\
-  \ref{fig:fig-2-5-truy-nguoc-lineage} & \code{fig-2-5-truy-nguoc-lineage} & 2.5 & truy ngược lineage \\
-  \ref{fig:fig-9-1-dashboard-superset} & \code{fig-9-1-dashboard-superset} & --- & ảnh chụp Superset \\
-  \ref{fig:fig-9-2-dashboard-kibana} & \code{fig-9-2-dashboard-kibana} & --- & ảnh chụp Kibana \\
-  \ref{fig:fig-1-3-trien-khai-local} & \code{fig-1-3-trien-khai-local} & 1.3 & triển khai local \\
-  \ref{fig:fig-1-4-trien-khai-hybrid} & \code{fig-1-4-trien-khai-hybrid} & 1.4 & triển khai hybrid \\
-  \ref{fig:fig-11-1-giam-sat} & \code{fig-11-1-giam-sat} & --- & kiến trúc giám sát \\
-  \ref{fig:fig-4-7-dag-bao-tri} & \code{fig-4-7-dag-bao-tri} & 4.7 & DAG bảo trì, backup \\
-  \ref{fig:fig-12-1-gold-rows-theo-run} & \code{fig-12-1-gold-rows-theo-run} & --- & biểu đồ dòng Gold theo run \\
-  \ref{fig:fig-12-2-thoi-gian-stage} & \code{fig-12-2-thoi-gian-stage} & --- & biểu đồ thời gian stage \\
-  \ref{fig:fig-12-3-do-tre-speed} & \code{fig-12-3-do-tre-speed} & --- & biểu đồ độ trễ speed \\
-  \bottomrule
+  \ref{fig:fig-1-1-toan-canh-lambda} & \code{fig-1-1-toan-canh-lambda} & \code{diagrams-a.mjs} & toàn cảnh Lambda \\
+  \ref{fig:fig-3-1-vong-doi-task} & \code{fig-3-1-vong-doi-task} & \code{uml/fig-3-1-vong-doi-task.puml} & state diagram task frontier \\
+  \ref{fig:fig-4-3-sequence-thu-thap} & \code{fig-4-3-sequence-thu-thap} & \code{uml/fig-4-3-sequence-thu-thap.puml} & sequence một lượt thu thập \\
+  \ref{fig:fig-2-3-star-schema} & \code{fig-2-3-star-schema} & \code{er/star-schema.dbml} & ER star schema \\
+  \ref{fig:fig-3-3-scd2-listing} & \code{fig-3-3-scd2-listing} & \code{uml/fig-3-3-scd2-listing.puml} & SCD2 \code{dim_product_listing} \\
+  \ref{fig:fig-2-1-luong-du-lieu} & \code{fig-2-1-luong-du-lieu} & \code{diagrams-a.mjs} & luồng dữ liệu H1--H9 \\
+  \ref{fig:fig-2-2-stage-silver} & \code{fig-2-2-stage-silver} & \code{uml/fig-2-2-stage-silver.puml} & stage silver \\
+  \ref{fig:fig-2-4-quality-publish-promote} & \code{fig-2-4-quality-publish-promote} & \code{diagrams-a.mjs} & quality, publish, promote \\
+  \ref{fig:fig-3-2-speed-queries} & \code{fig-3-2-speed-queries} & \code{diagrams-a.mjs} & hai query speed \\
+  \ref{fig:fig-3-4-cay-quyet-dinh-anomaly} & \code{fig-3-4-cay-quyet-dinh-anomaly} & \code{uml/fig-3-4-cay-quyet-dinh-anomaly.puml} & cây quyết định giá bất thường \\
+  \ref{fig:fig-4-5-dag-marketplace-batch} & \code{fig-4-5-dag-marketplace-batch} & \code{diagrams-b.mjs} & DAG batch \\
+  \ref{fig:fig-4-6-state-machine-run} & \code{fig-4-6-state-machine-run} & \code{uml/fig-4-6-state-machine-run.puml} & state machine run \\
+  \ref{fig:fig-3-5-quyet-dinh-quality} & \code{fig-3-5-quyet-dinh-quality} & \code{uml/fig-3-5-quyet-dinh-quality.puml} & quyết định cổng chất lượng \\
+  \ref{fig:fig-9-1-dashboard-superset} & \code{fig-9-1-dashboard-superset} & ảnh chụp & ảnh chụp Superset \\
+  \ref{fig:fig-9-2-dashboard-kibana} & \code{fig-9-2-dashboard-kibana} & ảnh chụp & ảnh chụp Kibana \\
+  \ref{fig:fig-1-3-trien-khai-local} & \code{fig-1-3-trien-khai-local} & \code{diagrams-b.mjs} & triển khai local \\
+  \ref{fig:fig-11-1-giam-sat} & \code{fig-11-1-giam-sat} & \code{diagrams-b.mjs} & kiến trúc giám sát \\
+  \ref{fig:fig-12-1-gold-rows-theo-run} & \code{fig-12-1-gold-rows-theo-run} & \code{charts.py} & biểu đồ dòng Gold theo run \\
+  \ref{fig:fig-12-2-thoi-gian-stage} & \code{fig-12-2-thoi-gian-stage} & \code{charts.py} & biểu đồ thời gian stage \\
+  \ref{fig:fig-12-3-do-tre-speed} & \code{fig-12-3-do-tre-speed} & \code{charts.py} & biểu đồ độ trễ speed \\
+  \ref{fig:fig-1-0-tong-quan-giai-phap} & \code{fig-1-0-tong-quan-giai-phap} & \code{diagrams-a.mjs} & tổng quan giải pháp (Chương 1) \\
+  \ref{fig:fig-2-0-use-case} & \code{fig-2-0-use-case} & \code{uml/fig-2-0-use-case.puml} & use case tổng quát \\
+  \ref{fig:fig-6-1-cua-so-ngay} & \code{fig-6-1-cua-so-ngay} & \code{diagrams-b.mjs} & cửa sổ ngày trước/sau \\
+  \ref{fig:fig-6-2-speed-truoc-sau} & \code{fig-6-2-speed-truoc-sau} & \code{charts.py} & biểu đồ bão hoà speed trước/sau \\
+  \ref{fig:fig-3-0-cong-nghe} & \code{fig-3-0-cong-nghe} & \code{tech-stack.mjs} & công nghệ theo nhóm \\
+  \ref{fig:fig-2-3b-fact-constellation} & \code{fig-2-3b-fact-constellation} & \code{er/star-schema.dbml} & năm fact còn lại và dimension \\
+  \ref{fig:fig-3-6-er-audit} & \code{fig-3-6-er-audit} & \code{er/audit.dbml} & ER schema audit \\
+\bottomrule
 \end{xltabular}
-Ngoài ra: \code{logo-hust.png} (hoặc \code{.pdf}) cho trang bìa.
+Còn thiếu: \code{logo-hust.png} (hoặc \code{.pdf}) cho trang bìa.
+\fi

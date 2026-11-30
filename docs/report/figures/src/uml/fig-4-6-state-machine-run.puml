@@ -1,0 +1,39 @@
+@startuml
+' Hình 4.6: state machine của một run batch (docs/system/04-pipeline.md §4.6, domain/batch_run.py TRANSITIONS)
+!pragma layout smetana
+!include skin.iuml
+hide empty description
+top to bottom direction
+
+state "Đang chạy" as RUN {
+  state CREATED
+  state SILVER_BUILT
+  state DIMENSIONS_BUILT
+  state FACTS_BUILT
+  state GOLD_WRITTEN
+  state QUALITY_PASSED
+  state PUBLISHED
+  state HELD #fff8e1
+  CREATED --> SILVER_BUILT : silver
+  SILVER_BUILT --> DIMENSIONS_BUILT : dimensions
+  DIMENSIONS_BUILT --> FACTS_BUILT : facts
+  FACTS_BUILT --> GOLD_WRITTEN : marts
+  GOLD_WRITTEN --> QUALITY_PASSED : quality PASS
+  QUALITY_PASSED --> PUBLISHED : publish
+  QUALITY_PASSED --> HELD : giữ lại
+  PUBLISHED --> HELD : xung đột pointer
+  HELD --> PUBLISHED : chạy lại
+}
+state PROMOTED #e8f5e9
+state QUALITY_FAILED #ffebee
+state FAILED #ffebee
+
+[*] --> CREATED
+PUBLISHED --> PROMOTED : promote
+HELD --> PROMOTED
+GOLD_WRITTEN --> QUALITY_FAILED : quality FAIL
+RUN --> FAILED : ngoại lệ
+QUALITY_FAILED -[dashed]-> GOLD_WRITTEN : --resume
+FAILED -[dashed]-> RUN : --resume\n(mốc cuối)
+PROMOTED --> [*]
+@enduml

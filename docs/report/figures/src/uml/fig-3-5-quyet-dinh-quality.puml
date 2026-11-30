@@ -1,0 +1,22 @@
+@startuml
+' Hình 3.5: quyết định của cổng chất lượng (docs/system/03-xu-ly-trong-tang.md §3.8, stages/quality.py)
+!include skin.iuml
+
+start
+#e8f5e9:Chạy các luật chất lượng
+ghi kết quả vào audit và quality.json;
+#e8f5e9:Ghi manifest;
+if (Luật bắt buộc thiếu, FAIL hoặc SKIPPED?) then (có)
+  #ffebee:QUALITY_FAILED
+  RESTORE star về bản đang phục vụ;
+  stop
+else (không)
+endif
+if (--quality-only hoặc gold root scratch?) then (có)
+  #fff8e1:HELD;
+  stop
+else (không)
+  #e8f5e9:QUALITY_PASSED → publish;
+  stop
+endif
+@enduml

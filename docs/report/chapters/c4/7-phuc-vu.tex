@@ -1,0 +1,67 @@
+% =====================================================================
+\section{Phục vụ dữ liệu}\label{chap:serving}
+% =====================================================================
+\src{src/ecomdata/processing/batch/repositories.py, serving/, observability/build_superset_batch_dashboard.py}
+
+Tầng phục vụ đưa dữ liệu tới hai nhóm người dùng của hệ thống: nhóm phân tích cần trạng thái và lịch sử của catalog và giá, nhóm quản trị cần biết dữ liệu
+có đủ tin cậy và hệ thống có đang vận hành đúng hay không. Mục này mô tả các kho phục vụ, cơ chế đưa một lượt chạy batch tới người dùng và các giao diện.
+
+\subsection{Kho phục vụ}
+Hệ thống có sáu nhóm kho phục vụ, mỗi nhóm do đúng một thành phần ghi và phục vụ một nhóm người đọc xác định, như tóm tắt ở Bảng~\ref{tab:serving}.
+Không kho phục vụ nào giữ bản duy nhất của dữ liệu: schema \code{cache} của PostgreSQL chỉ chứa bản sao của lượt chạy đang được phục vụ và công bố lại
+được từ Gold, còn Elasticsearch, Redis và Kafka chứa dữ liệu dẫn xuất từ tầng speed và es-projector, được làm đầy lại từ các lượt thu thập mới hoặc bằng
+cách chạy lại tầng speed với checkpoint mới.
+
+\begin{xltabular}{\linewidth}{@{}L{48mm}L{24mm}Y L{34mm}@{}}
+  \caption{Kho phục vụ và người đọc}\label{tab:serving}\\
+  \toprule
+  \textbf{Kho} & \textbf{Ghi bởi} & \textbf{Nội dung} & \textbf{Người đọc} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Kho} & \textbf{Ghi bởi} & \textbf{Nội dung} & \textbf{Người đọc} \\ \midrule
+  \endhead
+  PostgreSQL \code{cache.marketplace_*} (12 bảng) & giai đoạn \code{publish} & dữ liệu của đúng một lượt chạy, lượt mà \code{current.json} trỏ tới & dashboard Superset \code{marketplace-batch-gold} (13 biểu đồ), vận hành \\
+  \code{audit.marketplace_cache_version} & giai đoạn \code{publish} & một dòng duy nhất gồm \code{run_id}, số dòng và \code{manifest_uri} & sao lưu (đối chiếu với pointer), Grafana \\
+  Elasticsearch \code{marketplace-changes-v1}, \code{marketplace-offers-current-v1} & tầng speed & thay đổi và trạng thái hiện tại của sản phẩm niêm yết & Kibana \code{marketplace-realtime-changes-v1} \\
+  Elasticsearch \code{marketplace-speed-batches-v1}, \code{-dlq-v1}, \code{-source-health-v1}, \code{-crawl-attempts-v1} & es-projector & bản chiếu từ \code{audit.*}, topic DLQ và Redis & Kibana \code{marketplace-source-health-v1}, \code{marketplace-live-demo} \\
+  Redis \code{rt:*} & tầng speed & thay đổi gần nhất và trạng thái sản phẩm niêm yết (TTL 24 h) & tra cứu thời gian thực \\
+  Kafka \code{marketplace.changes.v1} & tầng speed & luồng thay đổi & hệ thống hạ nguồn \\
+  \bottomrule
+\end{xltabular}
+
+\subsection{Công bố và đưa vào phục vụ}
+Người đọc PostgreSQL chỉ được thấy trọn vẹn lượt chạy cũ hoặc trọn vẹn lượt chạy mới. Giai đoạn công bố (publish) ghi từng mart vào bảng tạm trong schema
+\code{staging}, rồi thay toàn bộ 12 bảng \code{cache.*} và dòng phiên bản trong một giao dịch duy nhất; giao dịch lỗi thì người đọc vẫn thấy lượt chạy trước.
+Sau đó giai đoạn đưa vào phục vụ (promote) thay pointer \code{current.json} bằng cơ chế so sánh và hoán đổi (compare-and-swap). Thứ tự công bố trước, đưa vào phục
+vụ sau bảo đảm pointer không bao giờ trỏ tới dữ liệu mà cache chưa có; Mục~\ref{sec:contrib-window} phân tích chi tiết cơ chế này cùng cách xử lý xung đột.
+
+\subsection{Giao diện người dùng}
+Ba công cụ giao diện phục vụ ba nhu cầu khác nhau, như tóm tắt trong Bảng~\ref{tab:ui}. Superset phục vụ nhóm phân tích bằng dữ liệu batch, Kibana phục vụ
+việc theo dõi thay đổi gần thời gian thực và tình trạng nguồn, còn Grafana dành cho nhóm quản trị.
+
+\begin{xltabular}{\linewidth}{@{}L{30mm}L{50mm}Y@{}}
+  \caption{Giao diện người dùng và câu hỏi được phục vụ}\label{tab:ui}\\
+  \toprule
+  \textbf{Công cụ} & \textbf{Dashboard} & \textbf{Câu hỏi phục vụ} \\
+  \midrule
+  Superset (cổng 8088) & \code{marketplace-batch-gold} (13 biểu đồ) & BQ1, phần batch của BQ2 (giá bất thường, khuyến mãi) và BQ3 (độ phủ, độ tươi) \\
+  Kibana (cổng 5601) & \code{marketplace-realtime-changes-v1}, \code{marketplace-source-health-v1}, \code{marketplace-live-demo} & BQ2: thay đổi gần thời gian thực; BQ3: tình trạng nguồn \\
+  Grafana (cổng 3001) & 5 dashboard \code{lambda-*} & quản trị vận hành (Mục~\ref{chap:ops}) \\
+  \bottomrule
+\end{xltabular}
+
+Hình~\ref{fig:fig-9-1-dashboard-superset} và Hình~\ref{fig:fig-9-2-dashboard-kibana} minh hoạ hai dashboard chính tương ứng với hai tầng xử lý.
+
+\diagramslot{fig-9-1-dashboard-superset}
+  {Ảnh chụp dashboard Superset \texttt{marketplace-batch-gold}}
+  {Ảnh chụp màn hình dashboard batch: lịch sử giá, giá bất thường, độ tin cậy khuyến mãi, độ phủ nguồn.}
+  {chụp từ Superset sau một run PROMOTED}
+  {Dashboard Superset đọc dữ liệu \texttt{cache.*} của lượt chạy đang được phục vụ}
+
+\diagramslot{fig-9-2-dashboard-kibana}
+  {Ảnh chụp dashboard Kibana thời gian thực}
+  {Ảnh chụp màn hình \texttt{marketplace-realtime-changes-v1}: luồng thay đổi theo loại, theo thời gian.}
+  {chụp từ Kibana khi speed đang chạy}
+  {Dashboard Kibana đọc dữ liệu Elasticsearch do tầng speed và es-projector ghi}
+
+\todo{Dashboard Superset chưa có biểu đồ cho mart độ tin cậy khuyến mãi. Thêm biểu đồ rồi chụp lại cho Hình~\ref{fig:fig-9-1-dashboard-superset}.}

@@ -1,0 +1,110 @@
+% =====================================================================
+\section{Kiến trúc tổng thể}\label{chap:arch}
+% =====================================================================
+\src{src/ecomdata/, compose/docker-compose.yml, env/base.env}
+
+Mục này trình bày khung chung của hệ thống: kiểu kiến trúc, các tầng dữ liệu cùng chính sách ghi, cách tổ chức mã nguồn
+và các nguyên tắc thiết kế xuyên suốt mà các mục sau đều tuân theo.
+
+\subsection{Kiểu kiến trúc}
+Hệ thống được xây dựng theo kiến trúc Lambda và thu thập dữ liệu theo mô hình ELT. Trình thu thập (crawler) lưu nguyên vẹn
+mỗi phản hồi HTTP cùng từng dòng sản phẩm vào tầng Bronze; toàn bộ việc chuẩn hoá được thực hiện về sau trong Spark.
+Từ cùng một tầng Bronze, dữ liệu đi theo hai đường xử lý độc lập. \textbf{Tầng xử lý theo lô (batch layer)} ưu tiên tính đúng
+và khả năng tái lập: mỗi giờ, tầng batch dựng lại Silver, star schema \code{dw} và 12 mart, kiểm tra kết quả qua cổng chất lượng
+(quality gate) trước khi công bố (publish) vào PostgreSQL. \textbf{Tầng xử lý tốc độ (speed layer)} ưu tiên độ trễ thấp: tầng speed
+đọc bản sao của dữ liệu trên Kafka, dùng Spark Structured Streaming để phát hiện 7 loại thay đổi của từng sản phẩm niêm yết (offer)
+và ghi kết quả sang Kafka, Elasticsearch và Redis.
+
+Lake được tổ chức theo mô hình medallion: Bronze giữ dữ liệu nguyên bản và chỉ được ghi thêm, Silver giữ dữ liệu đã chuẩn hoá
+và có kiểu, còn Gold giữ star schema dùng chung cùng các mart của từng lượt chạy batch (run). Silver và Gold được lưu dưới dạng bảng
+Delta Lake (định dạng mặc định của cấu hình chạy thật). Lake là bản lưu duy nhất: PostgreSQL được dựng lại từ Gold, còn Elasticsearch,
+Redis và Kafka là dữ liệu dẫn xuất hoặc tạm thời, được nạp lại từ các lượt thu thập mới. Hình~\ref{fig:fig-1-1-toan-canh-lambda} thể hiện
+toàn cảnh kiến trúc.
+
+{\setlength{\figw}{1.2\linewidth}\diagramslot{fig-1-1-toan-canh-lambda}
+  {Toàn cảnh kiến trúc Lambda}
+  {Bronze được ghi trước và là điểm rẽ nhánh; speed đọc bản sao trên Kafka, batch đọc lại Bronze; chỉ run qua cổng chất lượng mới tới PostgreSQL và Superset.}
+  {Hình 1.1 — \texttt{docs/system/01-tong-quan.md} §1.2 (24 node, 25 cạnh)}
+  {Toàn cảnh kiến trúc hệ thống với Bronze là điểm rẽ nhánh của hai tầng xử lý}}
+
+Trong kiến trúc này, Kafka chỉ mang bản sao nhanh của dữ liệu Bronze cho tầng speed, không phải nơi lưu trữ. Tầng batch đọc lại
+trực tiếp Bronze theo cửa sổ ngày, và PostgreSQL chỉ giữ bản cache của lượt chạy đã được đưa vào phục vụ (promote).
+
+\subsection{Các thành phần chính}
+Hệ thống gồm 11 thành phần: hàng đợi thu thập (frontier), tiến trình thu thập, tầng Bronze, bộ chuẩn hoá, bộ điều khiển
+lượt chạy batch, dịch vụ speed, cổng chất lượng, tầng phục vụ, điều phối, vận hành và giám sát. Trách nhiệm của từng thành
+phần được liệt kê ở Bảng~\ref{tab:components} (Phụ lục~\ref{app:details}).
+
+\subsection{Các tầng dữ liệu}\label{sec:data-layers}
+Mỗi tầng dữ liệu có một nơi lưu, một định dạng và một chính sách ghi riêng, được tổng hợp ở Bảng~\ref{tab:layers}.
+
+\begin{xltabular}{\linewidth}{@{}L{35mm}L{33mm}L{19mm}L{20mm}Y@{}}
+  \caption{Các tầng dữ liệu, nơi lưu và chính sách ghi}\label{tab:layers}\\
+  \toprule
+  \textbf{Tầng} & \textbf{Nơi lưu} & \textbf{Định dạng} & \textbf{Thành phần ghi} & \textbf{Chính sách ghi và vai trò} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Tầng} & \textbf{Nơi lưu} & \textbf{Định dạng} & \textbf{Thành phần ghi} & \textbf{Chính sách ghi và vai trò} \\ \midrule
+  \endhead
+  Hàng đợi thu thập, audit vận hành & PostgreSQL, schema \code{audit} & bảng & thu thập, batch, speed & Ghi trong giao dịch. Giữ hàng đợi thu thập, trạng thái lượt chạy, kết quả kiểm tra chất lượng và số đo vận hành. \\
+  \textbf{Bronze/raw} & bucket \code{ecommerce-bronze} & gzip kèm siêu dữ liệu & thu thập & Chỉ ghi thêm, không ghi đè. Lưu phản hồi HTTP nguyên vẹn kèm mã băm SHA-256; phản hồi cũ hơn 30 ngày được DAG bảo trì hằng tuần xoá. \\
+  \textbf{Bronze/records} & phân vùng theo nguồn, ngày, giờ & JSONL.gz & thu thập & Đường dẫn tất định nên ghi lại cho cùng kết quả. Giữ từng dòng nguồn với đầy đủ trường, trừ PII. \\
+  \textbf{Bronze/crawl\_audit} & phân vùng theo ngày, giờ & JSONL.gz & thu thập & Mỗi lượt thu thập một file (ADR-0008). \\
+  Kafka & 5 topic, mỗi topic 3 partition & JSON chuẩn tắc & thu thập, speed & Giao ít nhất một lần. Là đường truyền nhanh, không phải bản lưu. \\
+  \textbf{Silver} & bucket \code{ecommerce-silver} & Delta & giai đoạn \code{silver} & Thay nguyên phân vùng ngày. Giữ bản quan sát đã chuẩn hoá, bảng rộng, ngữ cảnh trang và vùng cách ly. \\
+  \textbf{Gold \code{dw}} & bucket \code{ecommerce-gold} & Delta (bắt buộc) & \code{dimensions}, \code{facts} & \code{MERGE} theo khoá và giữ mọi phiên bản. Là star schema dùng chung cho mọi lượt chạy. \\
+  \textbf{Gold theo lượt chạy} & một thư mục cho mỗi lượt chạy & Delta & \code{marts} & Mỗi lượt chạy ghi vào thư mục riêng, không ghi đè lượt chạy khác. \\
+  Manifest, con trỏ & thư mục \code{manifests}, file \code{current.json} & JSON chuẩn tắc & \code{quality}, \code{promote} & Con trỏ được ghi đè nguyên file trong một lần ghi, sau khi kiểm tra rằng chưa có lượt chạy nào khác đổi con trỏ. \\
+  \textbf{Cache} & PostgreSQL, 12 bảng \code{cache.marketplace_*} & bảng & \code{publish} & Xoá và chèn lại trong một giao dịch. Là nguồn đọc của Superset. \\
+  Phục vụ speed & chỉ mục Elasticsearch, khoá Redis & document, hash, sorted set & speed, es-projector & Ghi đè theo id. Phục vụ Kibana và tra cứu thời gian thực. \\
+  \bottomrule
+\end{xltabular}
+
+Hệ quả quan trọng nhất của Bảng~\ref{tab:layers} là lake là bản lưu, còn PostgreSQL chỉ là cache: xoá toàn bộ \code{cache.*} thì
+dữ liệu phục vụ được dựng lại từ Gold, xoá Gold thì Gold được dựng lại từ Bronze. Vì vậy Kafka, Elasticsearch, Redis và checkpoint
+của tầng speed không cần sao lưu.
+
+\subsection{Kiến trúc mã nguồn}
+Toàn bộ mã nguồn nằm trong một gói Python duy nhất là \code{ecomdata}, chia thành năm tầng theo mẫu Ports \& Adapters (ADR-0003)
+như ở Bảng~\ref{tab:modules}. Công cụ \code{import-linter} kiểm tra trong quy trình tích hợp liên tục rằng tầng trên chỉ dùng tầng dưới,
+còn hai gói \code{ingestion} và \code{processing} cùng tầng nhưng không phụ thuộc lẫn nhau.
+
+\begin{xltabular}{\linewidth}{@{}L{10mm}L{48mm}Y@{}}
+  \caption{Năm tầng module}\label{tab:modules}\\
+  \toprule
+  \textbf{Tầng} & \textbf{Gói} & \textbf{Nội dung} \\
+  \midrule
+  1 & \code{orchestration}, \code{ops}, \code{serving} & DAG Airflow; công cụ dòng lệnh vận hành, sao lưu, diễn tập, đo hiệu năng; es-projector, Kibana, Superset \\
+  2 & \code{ingestion} | \code{processing} & tải trang, trích xuất, hàng đợi thu thập | chuẩn hoá, batch, speed (hai gói độc lập nhau) \\
+  3 & \code{infra} & adapter cho Spark, PostgreSQL, Kafka, object store, HTTP, Playwright \\
+  4 & \code{settings} & cấu hình bất biến, nạp từ biến môi trường \\
+  5 & \code{domain} & logic thuần, không I/O: khai báo nguồn, record, bản quan sát, luật thay đổi, luật chất lượng, luật khuyến mãi, danh mục bảng, máy trạng thái lượt chạy \\
+  \bottomrule
+\end{xltabular}
+
+Hai gói \code{ingestion} và \code{processing} chỉ gặp nhau qua hợp đồng dữ liệu khai báo trong \code{domain} và qua dữ liệu trên Bronze.
+Nhờ đó, mỗi nguồn chỉ có một bộ chuẩn hoá được dùng chung bởi giai đoạn (stage) \code{silver} của tầng batch và truy vấn chuẩn hoá
+của tầng speed, và mọi khai báo dùng chung (danh mục nguồn, bảng Gold, luật chất lượng, luật thay đổi) chỉ được định nghĩa một lần.
+Đây là điều kiện để hai tầng cho cùng một kết quả.
+
+\subsection{Nguyên tắc thiết kế}\label{sec:principles}
+Bảng~\ref{tab:principles} tổng hợp các nguyên tắc chi phối những quyết định ở các mục tiếp theo.
+
+\begin{xltabular}{\linewidth}{@{}L{36mm}L{44mm}Y@{}}
+  \caption{Nguyên tắc thiết kế và hệ quả}\label{tab:principles}\\
+  \toprule
+  \textbf{Nguyên tắc} & \textbf{Cơ chế hiện thực} & \textbf{Hệ quả} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Nguyên tắc} & \textbf{Cơ chế hiện thực} & \textbf{Hệ quả} \\ \midrule
+  \endhead
+  Bronze là nguồn dữ liệu gốc, lưu raw trước & Phản hồi được ghi trước khi kiểm tra mã HTTP và trước khi phân tích cú pháp. & Trang lỗi 4xx/5xx vẫn để lại bằng chứng; khi parser thay đổi, records được dựng lại từ raw. \\
+  Định danh tất định & Mọi khoá là mã băm SHA-256 của các thành phần nghiệp vụ. & Ghi lại, phát lại Kafka hay chạy lại batch đều sinh cùng khoá, nên không cần cơ chế xử lý đúng một lần. \\
+  Gửi Kafka sau khi đã ghi file & Bản tin chỉ được gửi khi records đã nằm trên Bronze. & Kafka không bao giờ chứa record mà Bronze không có. \\
+  Một bộ chuẩn hoá cho hai tầng & Tầng batch và tầng speed gọi chung một mã chuẩn hoá. & Hai tầng không lệch nhau về định nghĩa bản quan sát. \\
+  Cổng chất lượng chặn công bố & Giai đoạn \code{quality} quyết định lượt chạy có được công bố hay không. & Lượt chạy lỗi không tới được Superset; cache giữ bản tốt gần nhất. \\
+  Star schema đã chứng nhận (ADR-0007) & Lượt chạy trượt cổng khôi phục star về phiên bản đã chứng nhận bằng \code{RESTORE}. & Lượt chạy bị từ chối không để lại star sai cho lượt chạy sau. \\
+  Công bố trước, đưa vào phục vụ sau (ADR-0005) & Giai đoạn \code{publish} luôn chạy trước \code{promote}. & Con trỏ \code{current.json} không bao giờ trỏ vào dữ liệu mà cache chưa có. \\
+  Luật quyết định, học máy chỉ xếp hạng (ADR-0009) & Các phán quyết phân tích do luật có lý do đưa ra; mô hình chỉ chạy độc lập để xếp hạng. & Mỗi phán quyết đọc được lý do. \\
+  \bottomrule
+\end{xltabular}

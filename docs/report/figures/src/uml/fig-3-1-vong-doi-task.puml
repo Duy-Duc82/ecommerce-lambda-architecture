@@ -1,0 +1,28 @@
+@startuml
+' Hình 3.1: vòng đời một task trong audit.crawl_frontier (docs/system/03-xu-ly-trong-tang.md §3.1)
+!pragma layout smetana
+!include skin.iuml
+hide empty description
+
+state READY #e0f7fa
+state LEASED #e0f7fa
+state RETRY_WAIT #e0f7fa
+state SUCCEEDED #e0f7fa
+state FAILED #e0f7fa
+
+[*] --> READY : seed
+READY --> LEASED : lease_due
+LEASED --> SUCCEEDED : mark_succeeded
+LEASED --> RETRY_WAIT : mark_retry
+LEASED --> RETRY_WAIT : lease hết hạn
+RETRY_WAIT --> LEASED : lease_due\n(đến hạn)
+LEASED --> FAILED : mark_failed
+SUCCEEDED --> [*]
+FAILED --> [*]
+
+note right of SUCCEEDED
+  Cùng transaction:
+  chèn dòng READY
+  cho lần kế tiếp
+end note
+@enduml

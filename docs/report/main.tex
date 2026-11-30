@@ -1,64 +1,66 @@
 % =====================================================================
-%  Tài liệu thiết kế hệ thống (System Design Document)
-%  Marketplace Price Intelligence — Lambda, ELT đa nguồn
+%  Đồ án tốt nghiệp — Marketplace Price Intelligence
+%  Nền tảng dữ liệu theo dõi giá trên sàn TMĐT theo kiến trúc Lambda
 %
-%  Biên dịch:  latexmk -xelatex main.tex      (hoặc: tectonic main.tex)
-%  Sơ đồ:      thả file vào figures/<tên>.pdf|png|jpg; danh sách ở Phụ lục D
-%              và figures/README.md. Thiếu file thì báo cáo hiện ô trống.
+%  Biên dịch:  latexmk -xelatex -outdir=build main.tex   (biber chạy tự động)
+%  Sơ đồ:      thả file vào figures/<tên>.pdf|png|jpg; danh sách ở phụ lục
+%              "Danh mục sơ đồ cần vẽ" (chỉ in khi \ShowTodostrue).
+%  Bản nộp:    xử lý hết các hộp "CẦN BỔ SUNG" rồi đặt \ShowTodosfalse
+%              trong preamble.tex.
 % =====================================================================
-\documentclass[11pt,a4paper,oneside,openany]{report}
+\documentclass[a4paper,oneside,openany]{report}
 
-% ---------- Thông tin tài liệu (sửa ở đây) ----------
-\newcommand{\DocTitle}{Marketplace Price Intelligence}
-\newcommand{\DocSubtitle}{Tài liệu thiết kế hệ thống dữ liệu\\Kiến trúc Lambda, ELT đa nguồn}
-\newcommand{\DocShortTitle}{Marketplace Price Intelligence}
-\newcommand{\DocId}{DE-SDD-001}
-\newcommand{\DocVersion}{1.0}
-\newcommand{\DocStatus}{Bản nháp chờ duyệt}
-\newcommand{\DocDate}{23/11/2026}
+% ---------- Thông tin đồ án (sửa ở đây) ----------
+% Tên đề tài phải khớp đúng tên đã đăng ký với khoa.
+\newcommand{\DocTitle}{Xây dựng hệ thống dữ liệu lớn theo kiến trúc Lambda phục vụ quản trị và phân tích dữ liệu sàn thương mại điện tử}
+\newcommand{\DocSubtitle}{Hệ thống Marketplace Price Intelligence}
+\newcommand{\DocShortTitle}{Hệ thống dữ liệu lớn Lambda cho sàn TMĐT}
 \newcommand{\DocAuthor}{\StudentName}
-\newcommand{\DocBaseline}{nhánh \texttt{docs/system-report}, commit \texttt{93d7ea3}}
 
 % ---------- Trang bìa kiểu Bách khoa (điền thông tin thật vào đây) ----------
 \newcommand{\University}{ĐẠI HỌC BÁCH KHOA HÀ NỘI}
 \newcommand{\School}{TRƯỜNG CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG}
-\newcommand{\SchoolShort}{Công nghệ Thông tin và Truyền thông}
+\newcommand{\SchoolShort}{Trường Công nghệ Thông tin và Truyền thông}
 \newcommand{\ReportType}{ĐỒ ÁN TỐT NGHIỆP}
 \newcommand{\StudentName}{Dương Đức Duy}
 \newcommand{\StudentId}{20225828}
-\newcommand{\StudentEmail}{email@sis.hust.edu.vn}
+\newcommand{\StudentEmail}{email@sis.hust.edu.vn} % TODO: email sis thật
 \newcommand{\Major}{Khoa học Dữ liệu}
 \newcommand{\Supervisor}{Trần Văn Đặng}
 \newcommand{\Department}{Hệ thống Thông tin}
-\newcommand{\PlaceDate}{HÀ NỘI, 11/2026}
+\newcommand{\PlaceDate}{HÀ NỘI, 12/2026}
 
 \input{preamble}
 
 \begin{document}
 
+% ---------- Phần đầu (số La Mã) ----------
 \pagenumbering{roman}
-\input{chapters/00-trang-bia}
-\tableofcontents
-\listoffigures
-\listoftables
+\input{chapters/front/trang-bia}
+\input{chapters/front/cam-doan-cam-on}
+\input{chapters/front/tom-tat}
+\compactlists
+\input{chapters/front/viet-tat}
 
+% ---------- Thân bài ----------
 \cleardoublepage
 \pagenumbering{arabic}
-\input{chapters/01-gioi-thieu}
-\input{chapters/02-yeu-cau}
-\input{chapters/03-kien-truc}
-\input{chapters/04-thu-thap}
-\input{chapters/05-luu-tru-mo-hinh}
-\input{chapters/06-xu-ly}
-\input{chapters/07-pipeline-dieu-phoi}
-\input{chapters/08-chat-luong-quan-tri}
-\input{chapters/09-phuc-vu}
-\input{chapters/10-trien-khai}
-\input{chapters/11-van-hanh}
-\input{chapters/12-hieu-nang}
-\input{chapters/13-rui-ro-lo-trinh}
+\input{chapters/c1-gioi-thieu}
+\input{chapters/c2-khao-sat-yeu-cau}
+\input{chapters/c3-cong-nghe}
+\input{chapters/c4-thiet-ke-trien-khai}
+\input{chapters/c5-thuc-nghiem}
+\input{chapters/c6-dong-gop}
+\input{chapters/c7-ket-luan}
+
+% ---------- Phần cuối ----------
+\cleardoublepage
+\phantomsection
+\addcontentsline{toc}{chapter}{Tài liệu tham khảo}
+\printbibliography[title={Tài liệu tham khảo}]
 
 \appendix
+\input{chapters/B-chi-tiet-thiet-ke}
 \input{chapters/A-phu-luc}
 
 \end{document}

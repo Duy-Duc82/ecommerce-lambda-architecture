@@ -1,0 +1,22 @@
+@startuml
+' Hình 3.3: dựng SCD2 cho dim_product_listing (docs/system/03-xu-ly-trong-tang.md §3.6, dimensions.py:556-640)
+!include skin.iuml
+skinparam activity {
+  BackgroundColor #e8f5e9
+}
+
+start
+:Một dòng mỗi (offer_id, observed_at);
+:lag() trên 4 thuộc tính SCD2
+(product_title, brand_key, category_key, seller_key);
+if (Dòng đầu, hoặc một thuộc tính SCD2 đổi?) then (có)
+  :Mở version mới
+  valid_from = observed_at;
+else (không)
+  #ffffff:Thuộc version đang mở;
+endif
+:Đóng version: valid_to, is_current, version;
+:Ghi đè thuộc tính SCD1 lên mọi version;
+:listing_key = xxhash64(offer_id, valid_from);
+stop
+@enduml

@@ -1,0 +1,36 @@
+@startuml
+' Hình 2.2: xử lý trong stage silver, H6 (docs/system/02-luong-du-lieu.md §H6, stages/silver.py:105-176)
+!include skin.iuml
+
+start
+#e3f2fd:Đọc Bronze/records của cửa sổ ngày;
+#e8f5e9:drop_replayed_records (dedup record_id);
+if (Envelope hợp lệ, nguồn đã đăng ký?) then (không)
+  #ffebee:Ghi quarantine;
+  stop
+else (có)
+endif
+switch (Loại record?)
+case (page_context)
+  #e3f2fd:Ghi page_context;
+case (listing_row)
+  fork
+    #e8f5e9:Normalizer nguồn
+    (to_offer_observation);
+    if (split_quarantine:
+    có lý do lỗi?) then (lỗi)
+      #ffebee:Ghi quarantine;
+    else (hợp lệ)
+      #e3f2fd:Ghi offer_observations_v2
+      (bảng canonical);
+    endif
+  fork again
+    #e8f5e9:to_wide (bung payload);
+    #e3f2fd:Ghi tiki_listing_wide,
+    lazada_listing_wide
+    (bảng rộng);
+  end fork
+endswitch
+#e3f2fd:Ghi silver.json của run;
+stop
+@enduml

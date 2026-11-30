@@ -1,0 +1,17 @@
+\section{Máy trạng thái của lượt chạy batch}
+Bảng~\ref{tab:run-transitions} liệt kê các chuyển trạng thái nằm ngoài đường chính của máy trạng thái mô tả ở Mục~\ref{sec:p5}.
+
+\begin{xltabular}{\linewidth}{@{}L{34mm}L{34mm}Y@{}}
+  \caption{Chuyển trạng thái ngoài đường chính}\label{tab:run-transitions}\\
+  \toprule
+  \textbf{Từ} & \textbf{Tới} & \textbf{Điều kiện} \\
+  \midrule
+  \code{GOLD_WRITTEN} & \code{QUALITY_FAILED} & cổng chất lượng không đạt; star được khôi phục về bản đã chứng nhận \\
+  \code{QUALITY_PASSED} & \code{HELD} & chỉ chạy kiểm tra chất lượng, lượt chạy thử, chạy bù bị từ chối hoặc xung đột pointer \\
+  \code{PUBLISHED} & \code{HELD} & xung đột khi đưa vào phục vụ \\
+  \code{HELD} & \code{PUBLISHED}, \code{PROMOTED} & chạy lại với quyền phù hợp, ví dụ cho phép chạy bù \\
+  mọi trạng thái chưa kết thúc (kể cả \code{QUALITY_PASSED}, \code{PUBLISHED}, \code{HELD}) & \code{FAILED} & có ngoại lệ trong giai đoạn \\
+  \code{QUALITY_FAILED} & \code{GOLD_WRITTEN} & khôi phục lượt chạy để kiểm tra chất lượng lại \\
+  \code{FAILED} & mốc hoàn thành cuối cùng & khôi phục lượt chạy \\
+  \bottomrule
+\end{xltabular}

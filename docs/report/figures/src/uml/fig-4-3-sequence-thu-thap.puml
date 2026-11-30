@@ -1,0 +1,44 @@
+@startuml
+' Hình 4.3: một lượt thu thập P1 (docs/system/04-pipeline.md §4.2; ingestion/pipeline.py::acquire_listing_page)
+!include skin.iuml
+autonumber "<b>0"
+skinparam ParticipantPadding 6
+skinparam BoxPadding 4
+hide footbox
+
+database "Frontier\n(PostgreSQL)" as F #e0f7fa
+participant "crawl-worker" as W #e0f7fa
+participant "Site\n(Tiki/Lazada)" as S #eceff1
+database "Bronze\nraw" as R
+database "Bronze\nrecords" as C
+queue "Kafka\nrecords.v1" as K
+database "Audit\n(PG + lake)" as A #e0f7fa
+
+W -> F : recover_expired_leases()
+W -> F : lease_due()
+F --> W : task (LEASED)
+W -> A : circuit nguồn đang mở?
+alt circuit mở
+  W -> F : mark_retry()
+else circuit đóng
+  W -> A : start_run
+  W -> S : robots.txt, throttle
+  W -> S : GET trang
+  S --> W : phản hồi
+  W -> R : lưu raw
+  note right of W : kiểm HTTP status\n**sau** khi đã lưu raw
+  W -> W : extract → build_records
+  W -> C : lưu records
+  loop từng listing_row
+    W -> K : send (acks=all)
+  end
+  alt thành công
+    W -> F : SUCCEEDED + READY lần sau
+  else lỗi tạm thời
+    W -> F : RETRY_WAIT (backoff)
+  else lỗi vĩnh viễn / hết lượt
+    W -> F : FAILED
+  end
+  W -> A : attempt + finish_run
+end
+@enduml

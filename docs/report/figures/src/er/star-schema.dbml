@@ -1,0 +1,172 @@
+// Star schema dw, bản RÚT GỌN cho Hình fig-2-3-star-schema và fig-2-3b-fact-constellation của báo cáo (er-dbml.mjs lọc bảng/cột cho từng hình).
+// Bản đầy đủ: docs/model/star-schema.dbml (14 bảng, mọi cột). Bản này giữ đủ 14 bảng, các khoá và vài
+// thước đo chính; bỏ marketplace_key trên các dimension (mọi dimension đều thuộc một sàn) để hình gọn.
+// Mọi quan hệ fact -> dimension giữ đúng bus matrix (Bảng tab:bus-matrix).
+// Dán vào https://dbdiagram.io/d để xem/chỉnh trên dbdiagram; vẽ ra PDF: node er-dbml.mjs star-schema fact-constellation
+
+Project marketplace_dw_reduced {
+  database_type: 'PostgreSQL'
+  Note: 'Delta tables in gold/marketplace/dw/; PostgreSQL types are for drawing only.'
+}
+
+TableGroup conformed_dims {
+  dw.dim_date
+  dw.dim_marketplace
+  dw.dim_listing_flags
+}
+
+TableGroup facts {
+  dw.fact_counter_daily
+  dw.fact_price_snapshot_daily
+  dw.fact_offer_observation
+  dw.fact_price_change
+  dw.fact_category_page_daily
+  dw.fact_crawl_attempt
+}
+
+TableGroup product_dims {
+  dw.dim_product_listing
+  dw.dim_seller
+  dw.dim_brand
+  dw.dim_category
+  dw.bridge_category_ancestry
+}
+
+// ---------------------------------------------------------------- dimensions
+Table dw.dim_date [headercolor: #2e7d32] {
+  date_key int [pk]
+  full_date date
+  is_weekend boolean
+  is_double_day_sale boolean
+  is_vn_holiday boolean
+}
+
+Table dw.dim_marketplace [headercolor: #2e7d32] {
+  marketplace_key bigint [pk]
+  marketplace_code varchar
+  default_currency char(3)
+}
+
+Table dw.dim_listing_flags [headercolor: #2e7d32] {
+  listing_flags_key bigint [pk]
+  availability varchar
+  has_discount boolean
+  is_flash_deal boolean
+}
+
+Table dw.dim_product_listing [headercolor: #2e7d32] {
+  listing_key bigint [pk]
+  offer_key bigint
+  product_title text
+  seller_key bigint [ref: > dw.dim_seller.seller_key]
+  brand_key bigint [ref: > dw.dim_brand.brand_key]
+  category_key bigint [ref: > dw.dim_category.category_key]
+  valid_from timestamptz
+  valid_to timestamptz
+  is_current boolean
+}
+
+Table dw.dim_seller [headercolor: #2e7d32] {
+  seller_key bigint [pk]
+  seller_name varchar
+  is_official_store boolean
+}
+
+Table dw.dim_brand [headercolor: #2e7d32] {
+  brand_key bigint [pk]
+  brand_id varchar
+  brand_name varchar
+}
+
+Table dw.dim_category [headercolor: #2e7d32] {
+  category_key bigint [pk]
+  parent_key bigint [ref: > dw.dim_category.category_key]
+  category_name varchar
+  level smallint
+}
+
+Table dw.bridge_category_ancestry [headercolor: #6d4c41] {
+  ancestor_key bigint [ref: > dw.dim_category.category_key]
+  descendant_key bigint [ref: > dw.dim_category.category_key]
+  depth smallint
+  indexes {
+    (ancestor_key, descendant_key) [pk]
+  }
+}
+
+// ---------------------------------------------------------------- facts
+Table dw.fact_offer_observation [headercolor: #1f4e79] {
+  observation_id varchar [pk]
+  date_key int [ref: > dw.dim_date.date_key]
+  marketplace_key bigint [ref: > dw.dim_marketplace.marketplace_key]
+  listing_flags_key bigint [ref: > dw.dim_listing_flags.listing_flags_key]
+  listing_key bigint [ref: > dw.dim_product_listing.listing_key]
+  seller_key bigint [ref: > dw.dim_seller.seller_key]
+  brand_key bigint [ref: > dw.dim_brand.brand_key]
+  category_key bigint [ref: > dw.dim_category.category_key]
+  page_category_key bigint [ref: > dw.dim_category.category_key]
+  current_price numeric
+  list_price numeric
+  sold_count bigint
+}
+
+Table dw.fact_price_snapshot_daily [headercolor: #1f4e79] {
+  date_key int [ref: > dw.dim_date.date_key]
+  offer_key bigint
+  currency char(3)
+  marketplace_key bigint [ref: > dw.dim_marketplace.marketplace_key]
+  listing_flags_key bigint [ref: > dw.dim_listing_flags.listing_flags_key]
+  listing_key bigint [ref: > dw.dim_product_listing.listing_key]
+  seller_key bigint [ref: > dw.dim_seller.seller_key]
+  brand_key bigint [ref: > dw.dim_brand.brand_key]
+  category_key bigint [ref: > dw.dim_category.category_key]
+  open_price numeric
+  close_price numeric
+  indexes {
+    (date_key, offer_key, currency) [pk]
+  }
+}
+
+Table dw.fact_price_change [headercolor: #1f4e79] {
+  observation_id varchar [pk]
+  date_key int [ref: > dw.dim_date.date_key]
+  marketplace_key bigint [ref: > dw.dim_marketplace.marketplace_key]
+  listing_key bigint [ref: > dw.dim_product_listing.listing_key]
+  seller_key bigint [ref: > dw.dim_seller.seller_key]
+  brand_key bigint [ref: > dw.dim_brand.brand_key]
+  category_key bigint [ref: > dw.dim_category.category_key]
+  old_price numeric
+  new_price numeric
+}
+
+Table dw.fact_counter_daily [headercolor: #1f4e79] {
+  date_key int [ref: > dw.dim_date.date_key]
+  offer_key bigint
+  counter_name varchar
+  marketplace_key bigint [ref: > dw.dim_marketplace.marketplace_key]
+  listing_key bigint [ref: > dw.dim_product_listing.listing_key]
+  valid_delta_sum bigint
+  indexes {
+    (date_key, offer_key, counter_name) [pk]
+  }
+}
+
+Table dw.fact_category_page_daily [headercolor: #1f4e79] {
+  date_key int [ref: > dw.dim_date.date_key]
+  category_key bigint [ref: > dw.dim_category.category_key]
+  currency char(3)
+  marketplace_key bigint [ref: > dw.dim_marketplace.marketplace_key]
+  median_price numeric
+  indexes {
+    (date_key, category_key, currency) [pk]
+  }
+}
+
+Table dw.fact_crawl_attempt [headercolor: #1f4e79] {
+  attempt_id bigint [pk]
+  date_key int [ref: > dw.dim_date.date_key]
+  marketplace_key bigint [ref: > dw.dim_marketplace.marketplace_key]
+  category_key bigint [ref: > dw.dim_category.category_key]
+  status varchar
+  latency_ms bigint
+}

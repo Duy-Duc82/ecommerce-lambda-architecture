@@ -1,0 +1,29 @@
+% =====================================================================
+\chapter{Thiết kế và triển khai hệ thống}\label{chap:design}
+% =====================================================================
+Chương~\ref{chap:tech} đã giới thiệu từng công nghệ cùng lý do lựa chọn. Chương này ghép các công nghệ đó thành một hệ thống dữ liệu
+phục vụ hai nhóm người dùng đã xác định ở Chương~\ref{chap:req}: nhóm quản trị cần biết dữ liệu có đáng tin để dùng, và nhóm phân tích cần
+dữ liệu catalog và giá theo nhiều chiều. Chương trình bày theo đường đi của dữ liệu: kiến trúc tổng thể (Mục~\ref{chap:arch}), thu thập
+(Mục~\ref{chap:ingest}), lưu trữ và mô hình dữ liệu (Mục~\ref{chap:storage}), xử lý ở tầng batch và tầng speed (Mục~\ref{chap:processing}).
+Tiếp theo là các cơ chế bao quanh luồng dữ liệu: điều phối (Mục~\ref{chap:pipeline}), chất lượng và quản trị dữ liệu (Mục~\ref{chap:quality}),
+phục vụ (Mục~\ref{chap:serving}), triển khai (Mục~\ref{chap:deploy}) và vận hành (Mục~\ref{chap:ops}). Các cơ chế là đóng góp chính chỉ được
+mô tả ở mức thiết kế tại đây và được phân tích chi tiết ở Chương~\ref{chap:contrib}; các bảng tra cứu chi tiết được đặt ở phụ lục.
+
+\input{chapters/c4/1-kien-truc}
+\input{chapters/c4/2-thu-thap}
+\input{chapters/c4/3-luu-tru}
+\input{chapters/c4/4-xu-ly}
+\input{chapters/c4/4b-luat-mart}
+\input{chapters/c4/5-dieu-phoi}
+\input{chapters/c4/6-chat-luong}
+\input{chapters/c4/7-phuc-vu}
+\input{chapters/c4/8-trien-khai}
+\input{chapters/c4/9-van-hanh}
+
+\section{Kết chương}
+Chương này đã trình bày thiết kế và triển khai của một hệ thống dữ liệu lớn theo kiến trúc Lambda. Dữ liệu được thu thập có trách nhiệm qua
+một hàng đợi tự duy trì lịch, được lưu nguyên bản ở tầng Bronze trước mọi bước xử lý, rồi tách thành hai đường: tầng batch dựng Silver, star
+schema và 12 mart mỗi giờ, còn tầng speed phát hiện thay đổi trong khoảng một phút. Cổng chất lượng 22 luật bảo đảm chỉ lượt chạy đạt yêu cầu
+mới tới người dùng. Kết quả được phục vụ cho nhóm phân tích qua Superset và Kibana, cho nhóm quản trị qua các mart độ tươi, độ phủ, độ tin cậy
+thu thập và qua Grafana. Hệ thống được đóng gói bằng Docker Compose, điều phối bằng Airflow và vận hành toàn bộ trên một máy cá nhân.
+Chương~\ref{chap:eval} kiểm tra bằng số đo xem thiết kế này có đáp ứng các yêu cầu ở Chương~\ref{chap:req} hay không.

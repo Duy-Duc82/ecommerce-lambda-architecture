@@ -1,0 +1,100 @@
+% =====================================================================
+\section{Nguồn dữ liệu và thu thập}\label{chap:ingest}
+% =====================================================================
+\src{src/ecomdata/ingestion/, src/ecomdata/domain/sources.py, src/ecomdata/infra/http.py}
+
+Thu thập là điểm vào duy nhất của dữ liệu và là nơi hệ thống tiếp xúc trực tiếp với máy chủ của sàn. Mục này trình bày các nguồn
+được khai báo, chính sách thu thập có trách nhiệm, hàng đợi thu thập, trình tự một lượt thu thập và cơ chế ghi nhận kết quả.
+
+\subsection{Danh mục nguồn}
+Hệ thống khai báo hai nguồn. Tiki là nguồn chính: trang được tải bằng một yêu cầu HTTP thông thường, dữ liệu sản phẩm được đọc
+từ JSON \code{__NEXT_DATA__} nhúng trong HTML, mỗi danh mục chỉ lấy trang đầu (khoảng 40 sản phẩm) vì Tiki trả lại đúng trang đầu cho
+các trang sau, với khoảng cách tối thiểu 2 s giữa hai yêu cầu. Lazada minh hoạ khả năng đa nguồn: trang được tải bằng trình duyệt điều
+khiển qua Playwright, dữ liệu được đọc từ các phản hồi XHR, khoảng cách tối thiểu là 5 s và hai trường định danh ẩn danh của khách truy cập
+bị loại trước khi lưu. Khai báo đầy đủ ở Bảng~\ref{tab:sources}
+(Phụ lục~\ref{app:details}).
+
+Mọi thông tin riêng của một nguồn được gom vào một đối tượng khai báo duy nhất (\code{SourceSpec}), nên thêm một nguồn mới không đòi hỏi
+sửa tầng batch, tầng speed hay công cụ vận hành (ADR-0004). Shopee không được đưa vào danh mục vì trang chủ động chặn truy cập tự động;
+cách hợp lệ duy nhất là qua Shopee Affiliate Open API khi có tài khoản được duyệt (ADR-0006).
+
+\subsection{Thu thập có trách nhiệm}
+Hệ thống áp dụng ba biện pháp để không gây tải bất thường cho máy chủ của sàn, theo các khuyến nghị trong~\cite{olston2010crawling,rfc9309}.
+Thứ nhất, khoảng cách giữa hai yêu cầu tới cùng một máy chủ không nhỏ hơn mức tối thiểu của nguồn, cộng thêm độ trễ ngẫu nhiên từ 0 đến 1 s.
+Thứ hai, tệp robots.txt được tôn trọng và lưu đệm trong 1 giờ; nếu không tải được tệp này hoặc máy chủ trả mã 401/403, toàn bộ trang được coi
+là bị cấm. Thứ ba, trình thu thập tự khai danh tính trong chuỗi User-Agent (\code{EcommercePriceResearchBot/0.1}) kèm mục đích nghiên cứu.
+
+\subsection{Hàng đợi thu thập}
+Thay vì lập lịch từng trang bằng một bộ điều phối bên ngoài, hệ thống dùng một hàng đợi thu thập (frontier) lưu trong PostgreSQL. Mỗi dòng
+là \emph{một lần xuất hiện} của một mục tiêu thu thập tại một thời điểm dự kiến, có khoá tất định nên không thể bị chèn hai lần.
+Vòng đời của một tác vụ được thể hiện ở Hình~\ref{fig:fig-3-1-vong-doi-task} và Bảng~\ref{tab:frontier-transitions}: tác vụ đi từ
+\code{READY} sang \code{LEASED}, kết thúc ở \code{SUCCEEDED} hoặc \code{FAILED}, có thể qua \code{RETRY_WAIT} khi gặp lỗi tạm thời.
+
+\diagramslot{fig-3-1-vong-doi-task}
+  {Vòng đời một task trong frontier}
+  {Task đi READY \ra\ LEASED rồi kết thúc ở SUCCEEDED hoặc FAILED, có vòng lặp qua RETRY\_WAIT; SUCCEEDED tự sinh lần xuất hiện kế tiếp.}
+  {Hình 3.1 — \texttt{docs/system/03-xu-ly-trong-tang.md} §3.1 (state diagram)}
+  {Vòng đời của một tác vụ trong hàng đợi thu thập}
+
+\begin{xltabular}{\linewidth}{@{}L{30mm}L{30mm}Y@{}}
+  \caption{Chuyển trạng thái của tác vụ thu thập}\label{tab:frontier-transitions}\\
+  \toprule
+  \textbf{Từ} & \textbf{Tới} & \textbf{Điều kiện và hành động} \\
+  \midrule
+  {}(khởi tạo) & \code{READY} & Chèn mới; bỏ qua nếu lần xuất hiện đã tồn tại. \\
+  \code{READY}, \code{RETRY_WAIT} & \code{LEASED} & Khi tới thời điểm dự kiến, tiến trình nhận tác vụ bằng \code{FOR UPDATE SKIP LOCKED} và tăng số lần thử. \\
+  \code{LEASED} & \code{SUCCEEDED} & Trong cùng giao dịch, chèn lần xuất hiện mới với thời điểm dự kiến bằng lúc hoàn thành cộng chu kỳ của mức ưu tiên. \\
+  \code{LEASED} & \code{RETRY_WAIT} & Gặp lỗi tạm thời hoặc circuit breaker đang mở; hoặc lease 300 s hết hạn mà tác vụ chưa xong. \\
+  \code{LEASED} & \code{FAILED} & Gặp lỗi vĩnh viễn hoặc đã hết 5 lần thử. \\
+  \bottomrule
+\end{xltabular}
+
+Các mục tiêu được chia thành năm mức ưu tiên (tier) với chu kỳ riêng (Bảng~\ref{tab:tiers}): mức \code{SWEEP} bao phủ toàn bộ danh mục
+đã khám phá, mỗi danh mục được thu thập lại sau 24 giờ, còn mức \code{ACTIVE} dành cho một tập nhỏ danh mục cần theo dõi sát.
+
+\begin{xltabular}{\linewidth}{@{}L{24mm}L{24mm}Y@{}}
+  \caption{Mức ưu tiên và chu kỳ thu thập}\label{tab:tiers}\\
+  \toprule
+  \textbf{Mức} & \textbf{Chu kỳ} & \textbf{Dùng cho} \\
+  \midrule
+  \code{ACTIVE} & 60 phút & Tập nhỏ danh mục theo dõi sát (25 trang mỗi giờ trong lượt chạy ngày 14/11) \\
+  \code{HOT} & 120 phút & Đã khai báo nhưng chưa được dùng khi khởi tạo \\
+  \code{NORMAL} & 240 phút & Mức mặc định khi khởi tạo thủ công \\
+  \code{COLD} & 720 phút & -- \\
+  \code{SWEEP} & 1440 phút & Toàn bộ danh mục từ bộ khám phá; DAG \code{source_discovery} chạy mỗi ngày và chỉ thêm danh mục chưa có trong hàng đợi \\
+  \bottomrule
+\end{xltabular}
+
+Lỗi được phân thành loại tạm thời (HTTP 408, 425, 429, lỗi mạng, 5xx, trang bị chặn, lỗi lưu trữ, lỗi gửi Kafka), được thử lại với thời
+gian chờ tăng dần, và loại vĩnh viễn (robots.txt cấm, lỗi phân tích cú pháp, lỗi kiểm tra hợp lệ, 4xx khác), không được thử lại (Bảng~\ref{tab:failure-kind}, Phụ lục~\ref{app:details}).
+Ở mức nguồn, một circuit breaker tạm dừng mọi yêu cầu tới sàn sau một chuỗi lỗi liên tiếp. Cơ chế tự duy trì lịch, chiến lược thử lại
+và circuit breaker được phân tích chi tiết ở Mục~\ref{sec:contrib-frontier}.
+
+\subsection{Trình tự một lượt thu thập}\label{sec:acquire}
+Một lượt thu thập gồm các bước cố định: kiểm tra robots.txt, chờ đủ khoảng cách tối thiểu, tải trang và \textbf{ghi raw ngay}, trước cả khi
+kiểm tra mã HTTP; sau đó trích xuất mảng sản phẩm, \textbf{ghi records}, và sau cùng mới gửi bản tin sang Kafka (Hình~\ref{fig:fig-4-3-sequence-thu-thap}).
+Bước tải trang nằm sau một giao diện chung nên mỗi nguồn dùng cách tải riêng mà phần còn lại của quy trình không phân biệt. Lý do và hệ quả
+của thứ tự ghi này được trình bày ở Mục~\ref{sec:contrib-elt}.
+
+\diagramslot{fig-4-3-sequence-thu-thap}
+  {Sequence một lượt thu thập (P1)}
+  {Raw được lưu trước khi kiểm HTTP status, rồi tới records, rồi mới gửi Kafka; kết quả cuối cùng quyết định trạng thái task trong frontier.}
+  {Hình 4.3 — \texttt{docs/system/04-pipeline.md} §4.2 (7 lifeline, 17 thông điệp, khối alt/loop)}
+  {Biểu đồ tuần tự của một lượt thu thập}
+
+\subsection{Ghi nhận kết quả thu thập}
+Mỗi lần thử thu thập được ghi một dòng vào PostgreSQL, gồm trạng thái, mã HTTP, độ trễ, kích thước phản hồi, số dòng phân tích được và loại
+lỗi. Khi một lượt thu thập kết thúc, lượt đó cùng mọi lần thử được ghi thêm một bản vào tầng Bronze, để tầng batch đọc từ lake thay vì từ
+PostgreSQL (ADR-0008). Bảng~\ref{tab:crawl-ops} tóm tắt các thông số vận hành của tiến trình thu thập.
+
+\begin{xltabular}{\linewidth}{@{}L{40mm}Y@{}}
+  \caption{Thông số vận hành của tiến trình thu thập}\label{tab:crawl-ops}\\
+  \toprule
+  \textbf{Hạng mục} & \textbf{Giá trị} \\
+  \midrule
+  Tài nguyên & Mỗi nguồn một container; container Lazada được cấp 1 GB bộ nhớ dùng chung và xử lý từng tác vụ một \\
+  Kiểm tra sức khoẻ & Tệp nhịp tim có tuổi tối đa 600 s (900 s với container Lazada); dừng an toàn trong 120 s \\
+  Kết quả đo & 14.023 tác vụ \code{SWEEP} thành công trong một lượt quét khoảng 4 giờ (13/11); Lazada bị chặn sau 76 trang (31/10) nên chỉ dùng để minh hoạ đa nguồn \\
+  Khởi động lại tiến trình & Phải chờ lease cũ hết hạn, tối đa 5 phút \\
+  \bottomrule
+\end{xltabular}

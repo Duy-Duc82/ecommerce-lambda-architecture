@@ -1,0 +1,69 @@
+% =====================================================================
+\section{Pipeline và điều phối}\label{chap:pipeline}
+% =====================================================================
+\src{src/ecomdata/orchestration/, ingestion/service.py, processing/batch/, processing/speed/, serving/es_projector.py, scripts/mp.ps1}
+
+Mục~\ref{chap:processing} mô tả các phép biến đổi dữ liệu; mục này mô tả cách các phép biến đổi đó được đóng gói thành pipeline, được kích hoạt
+theo lịch nào, và cách một lượt chạy batch được theo dõi và khôi phục khi có lỗi.
+
+\subsection{Danh mục pipeline}
+Hệ thống có bảy pipeline, ký hiệu P1--P7, thuộc hai kiểu kích hoạt: tiến trình chạy liên tục và tác vụ do Airflow khởi động, theo lịch hoặc thủ công.
+Bảng~\ref{tab:pipelines} liệt kê từng pipeline cùng đầu vào và đầu ra của nó.
+
+\begin{xltabular}{\linewidth}{@{}L{7mm}L{24mm}L{22mm}L{30mm}Y@{}}
+  \caption{Danh mục pipeline P1--P7}\label{tab:pipelines}\\
+  \toprule
+  \textbf{Mã} & \textbf{Pipeline} & \textbf{Kiểu} & \textbf{Kích hoạt, nơi chạy} & \textbf{Đầu vào \ra\ đầu ra} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Mã} & \textbf{Pipeline} & \textbf{Kiểu} & \textbf{Kích hoạt, nơi chạy} & \textbf{Đầu vào \ra\ đầu ra} \\ \midrule
+  \endhead
+  P1 & Thu thập & tiến trình liên tục & lấy việc đến hạn từ hàng đợi; container thu thập theo nguồn & trang của sàn \ra\ Bronze, topic \code{records.v1}, nhật ký thu thập \\
+  P2 & Khám phá danh mục & theo lịch & DAG \code{source_discovery}, hằng ngày & sitemap hoặc danh sách danh mục \ra\ hàng đợi thu thập (tier SWEEP) \\
+  P3 & Speed qua Kafka & luồng & trigger 30 s; container \code{speed} & \code{records.v1} \ra\ \code{observations.v1} \ra\ thay đổi, Elasticsearch, Redis \\
+  P4 & Batch theo giờ & theo lịch & DAG \code{marketplace_batch}, hằng giờ; 1 task chờ và 7 task giai đoạn chạy trong container Spark & Bronze \ra\ Silver \ra\ star \ra\ mart \ra\ cache \ra\ pointer \\
+  P5 & Xử lý lại & chạy tay & DAG \code{marketplace_reprocess}, không có lịch & như P4, với cửa sổ ngày dài hơn hoặc dựng lại toàn bộ \\
+  P6 & Bảo trì & theo lịch & DAG \code{marketplace_maintenance}, hằng tuần & dọn raw cũ, sao lưu, đo dung lượng \\
+  P7 & Chiếu nhật ký sang Elasticsearch & tiến trình liên tục & vòng lặp 30 s; container \code{es-projector} & nhật ký vận hành, DLQ, Redis \ra\ các index phục vụ Kibana \\
+  \bottomrule
+\end{xltabular}
+
+Thu thập (P1), tầng speed (P3) và bộ chiếu nhật ký (P7) chạy liên tục; Airflow chỉ đảm nhận các tác vụ có lịch rõ ràng hoặc cần kích hoạt thủ công
+(P2, P4, P5, P6). Tầng speed tiếp tục từ checkpoint sau mỗi lần khởi động lại (Mục~\ref{sec:speed}); bộ chiếu nhật ký đưa nhật ký vận hành, hàng đợi lỗi
+và tình trạng nguồn sang Elasticsearch làm dữ liệu cho dashboard Kibana.
+Discovery (P2) chạy mỗi ngày, chèn vào hàng đợi một tác vụ tier SWEEP cho mỗi cặp danh mục và trang; lệnh chèn bỏ qua bản trùng nên khởi tạo lặp lại
+không làm thay đổi hàng đợi.
+
+\subsection{P4: batch theo giờ}\label{sec:p5}
+\subsubsection{DAG \texttt{marketplace\_batch}}
+Lượt chạy batch hằng giờ được điều phối bởi DAG \code{marketplace_batch}, gồm một chuỗi thẳng tám task (Hình~\ref{fig:fig-4-5-dag-marketplace-batch}).
+Task đầu tiên chờ cửa sổ dữ liệu của giờ đó ổn định trong 10 phút; bảy task sau tương ứng với bảy giai đoạn batch. Task \code{quality} là cổng chặn và
+không được thử lại, vì một lần kiểm tra thất bại phản ánh lỗi dữ liệu, không phải lỗi tạm thời. Mỗi lúc chỉ có tối đa một lượt chạy batch.
+Các thuộc tính khác của DAG được liệt kê ở Bảng~\ref{tab:dag-batch} (Phụ lục~\ref{app:details}).
+
+\diagramslot{fig-4-5-dag-marketplace-batch}
+  {DAG \texttt{marketplace\_batch}}
+  {Chuỗi thẳng 8 task: window\_settled \ra\ silver \ra\ dimensions \ra\ facts \ra\ marts \ra\ quality \ra\ publish \ra\ promote; \texttt{quality} là cổng chặn (không retry) đứng trước publish và promote.}
+  {Hình 4.5 — \texttt{docs/system/04-pipeline.md} §4.6}
+  {DAG batch theo giờ}
+
+\subsubsection{Máy trạng thái của một lượt chạy}
+Mỗi lượt chạy được theo dõi bằng một máy trạng thái lưu trong cơ sở dữ liệu vận hành (Hình~\ref{fig:fig-4-6-state-machine-run}). Trên đường chính,
+lượt chạy đi qua các trạng thái tương ứng với từng giai đoạn đã hoàn thành, từ \code{CREATED} tới \code{PROMOTED}; khi khôi phục một lượt chạy lỗi,
+các giai đoạn đã xong được bỏ qua. Ngoài đường chính, lượt chạy có thể thất bại (\code{FAILED}), trượt cổng chất lượng (\code{QUALITY_FAILED}) hoặc bị giữ
+lại (\code{HELD}); điều kiện của các chuyển trạng thái này ở Bảng~\ref{tab:run-transitions} (Phụ lục~\ref{app:details}). Hệ quả của việc trượt cổng đối với
+star schema được phân tích ở Mục~\ref{sec:contrib-window}.
+
+\diagramslot{fig-4-6-state-machine-run}
+  {State machine của một run batch}
+  {Đường chính trên \ra\ dưới CREATED \ra\ SILVER\_BUILT \ra\ DIMENSIONS\_BUILT \ra\ FACTS\_BUILT \ra\ GOLD\_WRITTEN \ra\ QUALITY\_PASSED \ra\ PUBLISHED \ra\ PROMOTED; FAILED, QUALITY\_FAILED, HELD đặt bên cạnh; các trạng thái đang chạy gộp thành một trạng thái hợp, lỗi bất kỳ đi về FAILED; \texttt{--resume} mở lại từ mốc cuối.}
+  {Hình 4.6 — \texttt{docs/system/04-pipeline.md} §4.6 (12 trạng thái, 19 chuyển)}
+  {Máy trạng thái của một lượt chạy batch}
+
+Đầu vào và đầu ra của bảy giai đoạn ở Bảng~\ref{tab:stage-io}, tham số dòng lệnh ở Bảng~\ref{tab:cli-flags} (Phụ lục~\ref{app:details}). Sau mỗi giai đoạn,
+bộ chạy ghi thời lượng và một bản sao trạng thái lượt chạy vào lake, nên lake tự mô tả lịch sử mọi lượt chạy mà không phụ thuộc cơ sở dữ liệu vận hành.
+
+\subsection{P5: xử lý lại lịch sử}
+DAG \code{marketplace_reprocess} chỉ được kích hoạt thủ công, gồm bảy giai đoạn như P4, cho phép mở rộng cửa sổ ngày từ một mốc cho trước hoặc dựng lại Silver
+từ toàn bộ Bronze. Pipeline này được dùng khi bộ chuẩn hoá thay đổi, khi Bronze được bổ sung dữ liệu của những ngày cũ hoặc sau một sự cố. Vì mỗi lần xử lý
+lại là một lượt chạy mới hơn với cửa sổ dài hơn, không thao tác chạy bù nào ghi đè lên dữ liệu mới.

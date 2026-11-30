@@ -1,0 +1,273 @@
+% =====================================================================
+\chapter{Chi tiết thiết kế}\label{app:details}
+% =====================================================================
+Phụ lục này tập hợp các bảng tra cứu chi tiết được dẫn từ Chương~\ref{chap:design}. Các bảng được xếp theo thứ tự các mục của chương đó,
+từ kiến trúc, thu thập, lưu trữ, tầng speed, điều phối tới triển khai và vận hành.
+
+\section{Kiến trúc}
+\begin{xltabular}{\linewidth}{@{}L{34mm}Y L{42mm}@{}}
+  \caption{Thành phần chính của hệ thống}\label{tab:components}\\
+  \toprule
+  \textbf{Thành phần} & \textbf{Trách nhiệm} & \textbf{Mã nguồn} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Thành phần} & \textbf{Trách nhiệm} & \textbf{Mã nguồn} \\ \midrule
+  \endhead
+  Frontier & hàng đợi việc crawl có lịch, lease, retry, circuit breaker & \code{ingestion/frontier.py}, \code{scheduling.py} \\
+  crawl-worker & tải trang, ghi raw, tách record, publish Kafka, ghi audit & \code{ingestion/service.py}, \code{pipeline.py}, \code{worker.py} \\
+  Bronze & lưu nguyên byte và record nguyên văn & \code{ingestion/raw_store.py}, \code{domain/records.py} \\
+  Normalizer & chuẩn hoá mỗi nguồn về observation canonical (dùng chung batch/speed) & \code{processing/normalize/} \\
+  Batch runner & 7 stage có state machine, lock, resume & \code{processing/batch/runner.py}, \code{stages/} \\
+  Speed service & 2 streaming query, phát hiện thay đổi có trạng thái & \code{processing/speed/service.py} \\
+  Quality gate & 22 luật, quyết định publish, RESTORE star & \code{domain/quality_rules.py}, \code{processing/batch/quality.py} \\
+  Serving & cache PostgreSQL, ES, Redis, Superset, Kibana & \code{processing/batch/repositories.py}, \code{serving/} \\
+  Orchestration & 4 DAG Airflow (DockerOperator) & \code{orchestration/dags/}, \code{tasks.py} \\
+  Ops & backup, restore, prune, drill, bench, evidence & \code{ops/}, \code{scripts/mp.ps1} \\
+  Observability & Alloy, Prometheus, Loki, Grafana & \code{observability/} \\
+  \bottomrule
+\end{xltabular}
+
+\section{Thu thập}
+\begin{xltabular}{\linewidth}{@{}L{32mm}YY@{}}
+  \caption{Khai báo nguồn trong \texttt{SourceSpec}}\label{tab:sources}\\
+  \toprule
+  & \textbf{Tiki} & \textbf{Lazada} \\
+  \midrule
+  \code{marketplace_id} & \code{marketplace-tiki} & \code{marketplace-lazada} \\
+  Vai trò & nguồn chính & nguồn minh hoạ đa nguồn \\
+  Fetcher & \code{http} (\code{requests}) & \code{browser} (Playwright Chromium) \\
+  Discovery & \code{TikiSitemapDiscovery}: sitemap\_index \ra\ \code{sitemap_categories} \ra\ \code{<slug>/c<id>} & \code{LazadaConfiguredDiscovery}: 20 danh mục trong \code{categories.json} \\
+  Dữ liệu trong trang & JSON \code{__NEXT_DATA__} trong HTML & XHR JSON (\code{mods.listItems}) \\
+  Phân trang & chỉ trang 1 (40 sản phẩm) & có, tối đa 102 trang \\
+  Delay tối thiểu & 2,0 s & 5,0 s \\
+  Counter & \code{rating_count}, \code{review_count}, \code{sold_count} & \code{review_count} \\
+  PII bỏ & không & \code{mainInfo.userId}, \code{mainInfo.anonUid} \\
+  Nhận diện bị chặn & trang không có \code{__NEXT_DATA__} & URL/HTML khớp \code{punish}, \code{captcha}, \code{slide to verify}... \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{42mm}Y C{12mm}C{16mm}@{}}
+  \caption{Phân loại lỗi thu thập (\texttt{FailureKind})}\label{tab:failure-kind}\\
+  \toprule
+  \textbf{\code{FailureKind}} & \textbf{Nguyên nhân} & \textbf{Retry} & \textbf{Mở circuit} \\
+  \midrule
+  \code{RATE_LIMITED} & HTTP 429 & \cmark & \cmark \\
+  \code{TRANSIENT_NETWORK} & lỗi transport, timeout, 408/425 & \cmark & \cmark \\
+  \code{SERVER_ERROR} & HTTP 5xx & \cmark & \cmark \\
+  \code{BLOCKED} & khớp mẫu chặn; Tiki thiếu \code{__NEXT_DATA__} & \cmark & \cmark \\
+  \code{STORAGE_ERROR} & ghi MinIO lỗi & \cmark & \cmark \\
+  \code{PUBLISH_ERROR} & gửi Kafka lỗi & \cmark & \\
+  \code{ROBOTS_DENIED} & robots cấm & & \\
+  \code{PARSE_ERROR}, \code{VALIDATION_ERROR} & extractor hoặc envelope lỗi & & \\
+  \code{CLIENT_ERROR} & 4xx khác & & \\
+  \code{UNKNOWN} & còn lại & & \\
+  \bottomrule
+\end{xltabular}
+
+\section{Lưu trữ}
+\begin{xltabular}{\linewidth}{@{}L{30mm}Y@{}}
+  \caption{Quy tắc của tầng Bronze}\label{tab:bronze-rules}\\
+  \toprule
+  \textbf{Quy tắc} & \textbf{Chi tiết} \\
+  \midrule
+  Thứ tự ghi & các part trước, \code{metadata.json} sau; records sau raw; Kafka sau records \\
+  Toàn vẹn & SHA-256 của từng part (body chưa nén) và của cả danh sách part (\code{body_sha256}) \\
+  Tất định & JSON canonical, gzip mức 6 với \code{mtime=0}: ghi lại một artifact cho ra cùng byte \\
+  Partition & raw: \code{marketplace/observed_date/hour/crawl_run_id/raw_artifact_id}; records: \code{source/observed_date/hour}; crawl audit: theo ngày bắt đầu run \\
+  Tương thích & đọc được raw v1 (\code{body.bin}), chỉ ghi v2 \\
+  Lưu giữ & \code{ops prune-raw} (hằng tuần) xoá raw cũ hơn \code{MARKETPLACE_RAW_RETENTION_DAYS} = 30 ngày; records, Silver, Gold không bị xoá \\
+  Reparse & \code{python -m ecomdata.ingestion.reparse}: kiểm checksum, extract lại, so từng record; chỉ đọc \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{55mm}Y@{}}
+  \caption{Trường của envelope record}\label{tab:record-envelope}\\
+  \toprule
+  \textbf{Trường} & \textbf{Ý nghĩa} \\
+  \midrule
+  \code{schema_version} & \code{marketplace-record.v1} \\
+  \code{record_id} & \code{deterministic_id("rec", raw_artifact_id, kind, index)} \\
+  \code{source_code}, \code{marketplace_id} & \code{tiki} / \code{marketplace-tiki} \\
+  \code{record_kind}, \code{record_index} & \code{listing_row} hoặc \code{page_context}; vị trí trên trang \\
+  \code{raw_artifact_id}, \code{raw_uri}, \code{body_sha256} & lineage về raw \\
+  \code{crawl_run_id}, \code{adapter_version}, \code{extractor_version} & phiên bản mã đã sinh record \\
+  \code{request_target}, \code{request_page}, \code{fetched_at}, \code{http_status} & ngữ cảnh lần tải \\
+  \code{payload} & \textbf{nguyên văn JSON của nguồn}, trừ PII \\
+  \code{dropped_fields} & các trường PII thực sự đã bỏ \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{40mm}L{24mm}L{26mm}L{22mm}Y@{}}
+  \caption{Danh mục topic Kafka}\label{tab:topics}\\
+  \toprule
+  \textbf{Topic} & \textbf{Producer} & \textbf{Consumer} & \textbf{Key} & \textbf{Value} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Topic} & \textbf{Producer} & \textbf{Consumer} & \textbf{Key} & \textbf{Value} \\ \midrule
+  \endhead
+  \code{marketplace.records.v1} & crawl-worker & speed normalizer & \code{<source>|<target>} & \code{marketplace-record.v1} (chỉ \code{listing_row}) \\
+  \code{marketplace.records.v1.dlq} & speed normalizer & xem tay & \code{record_id} & \code{reason}, \code{record} \\
+  \code{marketplace.observations.v1} & speed normalizer & speed stateful & \code{<code>:<listing_id>} & \code{marketplace-observation.v1} \\
+  \code{marketplace.observations.v1.dlq} & speed stateful & es-projector & \code{dlq_id} & \code{marketplace-observation-dlq.v1} \\
+  \code{marketplace.changes.v1} & speed stateful & hạ nguồn & \code{offer_id} & \code{marketplace-change.v1} \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{40mm}L{46mm}Y@{}}
+  \caption{Ánh xạ trường Tiki sang cột canonical (\texttt{normalize/sources/tiki.py:229-258})}\label{tab:tiki-mapping}\\
+  \toprule
+  \textbf{Cột canonical} & \textbf{Từ payload Tiki} & \textbf{Quy tắc} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Cột canonical} & \textbf{Từ payload} & \textbf{Quy tắc} \\ \midrule
+  \endhead
+  \code{platform_listing_id} & \code{id} & \\
+  \code{product_title} & \code{name} & \\
+  \code{current_price} & \code{price} & \code{try_cast decimal(38,6)}; giữ nếu $\ge 0$ \\
+  \code{list_price} & \code{list_price}, nếu không có thì \code{original_price} & chỉ giữ nếu $> 0$ \\
+  \code{discount_amount}, \code{discount_percent} & \code{discount}, \code{discount_rate} & ngoài miền (âm, $> 100\,\%$) \ra\ null \\
+  \code{rating_value}, \code{rating_scale} & \code{rating_average}, hằng \code{5} & thang chỉ đặt khi có điểm \\
+  \code{review_count}, \code{sold_count} & \code{review_count}, \code{quantity_sold.value} & số nguyên $\ge 0$, nếu không \ra\ null \\
+  \code{availability} & \code{availability} + \code{shippable} & \code{IN_STOCK} / \code{OUT_OF_STOCK} / \code{UNKNOWN} \\
+  \code{seller_id} & hash(code, \code{seller_id}) & \\
+  \code{brand}, \code{brand_id}, \code{category_path}, \code{category_ids} & \code{brand_name}, \code{brand_id}, \code{primary_category_path}, \code{category_ids} & \\
+  \code{source_url} & \code{https://tiki.vn/} + \code{url_key} + \code{.html} & \\
+  \code{is_advertisement} & \code{advertisement} không rỗng & \\
+  \code{ranking_position} / \code{search_rank} & vị trí trong dòng organic / mọi dòng & $(\text{page}-1)\cdot 40 + \text{rank}$ \\
+  \code{observed_at}, \code{fetched_at} & \code{fetched_at} của record & hai cột bằng nhau \\
+  \code{offer_id} & sha256(\code{offer}, code, listing\_id) & \\
+  \code{observation_id} & sha256(\code{obs}, code, listing\_id, observed\_at, body\_sha256) & quảng cáo thêm \code{ad}, \code{record_index} \\
+  \bottomrule
+\end{xltabular}
+
+\section{Speed layer}
+\begin{xltabular}{\linewidth}{@{}L{24mm}YY@{}}
+  \caption{Cấu hình hai streaming query}\label{tab:speed-queries}\\
+  \toprule
+  & \textbf{Normalizer} & \textbf{Stateful} \\
+  \midrule
+  Tên query & \code{marketplace-speed-v1-normalizer} & \code{marketplace-speed-v1} \\
+  Nguồn & Kafka \code{records.v1}, \code{startingOffsets=earliest} & Kafka \code{observations.v1}, có thể giới hạn \code{maxOffsetsPerTrigger} \\
+  Trigger & \code{processingTime} 30 s (\code{MARKETPLACE_STREAM_TRIGGER}) & như bên trái \\
+  Checkpoint & \code{<root>/v1-normalizer} & \code{<root>/v1} (volume \code{speed_checkpoints}) \\
+  State & không & theo \code{offer_id}: \code{OfferState} JSON + \code{observed_at} + \code{observation_id} \\
+  Timeout & & \code{ProcessingTimeTimeout}, đặt lại mỗi lần thành \code{observed_at} + 21600 s $-$ now; không dùng watermark \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{48mm}Y L{24mm}@{}}
+  \caption{Đích ghi của speed}\label{tab:speed-sinks}\\
+  \toprule
+  \textbf{Đích} & \textbf{Nội dung} & \textbf{Khoá} \\
+  \midrule
+  Kafka \code{marketplace.changes.v1} & \code{marketplace-change.v1}: \code{event_id}, \code{change_type}, \code{detected_at}, \code{offer_id}, giá trị trước/sau, \code{rule_version} & \code{offer_id} \\
+  ES \code{marketplace-changes-v1} & từng thay đổi & \code{_id} = \code{event_id} \\
+  ES \code{marketplace-offers-current-v1} & trạng thái mới nhất của offer & \code{_id} = \code{offer_id} \\
+  Redis & \code{rt:changes:recent} (ZSET 5000 mới nhất), \code{rt:change:<id>} và \code{rt:offer:<offer_id>} (TTL 24 h), \code{rt:source:<m>:last_observation} & \\
+  PostgreSQL & \code{audit.marketplace_speed_batch}, \code{audit.marketplace_stream_progress} & (query, id, batch) \\
+  \bottomrule
+\end{xltabular}
+
+\section{Điều phối}
+\begin{xltabular}{\linewidth}{@{}L{24mm}Y@{}}
+  \caption{Thuộc tính DAG \texttt{marketplace\_batch}}\label{tab:dag-batch}\\
+  \toprule
+  \textbf{Thuộc tính} & \textbf{Giá trị} \\
+  \midrule
+  Lịch & \code{@hourly}, bắt đầu 2026-10-25 UTC, \code{catchup=False}, \code{max_active_runs=1}, \code{dagrun_timeout} 3 h \\
+  Sensor & \code{window_settled}: \code{TimeDeltaSensor} 10 phút \\
+  Task & \code{DockerOperator}, image \code{ecommerce/spark-marketplace:4.0.1-r4}, \code{auto_remove=success}, timeout 45 phút mỗi stage \\
+  Lệnh & \code{python3 -m ecomdata.processing.batch run --stage <s> --run-id mp-<YYYYMMDDTHHMMZ> --as-of <data_interval_end> [--resume] [--allow-backfill]} \\
+  Retry & 2 lần, cách 2 phút; từ lần thử thứ 2 tự thêm \code{--resume}; \code{quality} không retry \\
+  Tham số & \code{allow_backfill} (mặc định False) \\
+  Khoá & advisory lock \code{pg_try_advisory_lock(820801)} trên kết nối riêng, giữ suốt lệnh; bị chiếm thì thoát mã 75 \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{21mm}Y Y L{28mm}@{}}
+  \caption{Đầu vào/đầu ra của 7 stage}\label{tab:stage-io}\\
+  \toprule
+  \textbf{Stage} & \textbf{Đọc} & \textbf{Ghi} & \textbf{Trạng thái sau} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Stage} & \textbf{Đọc} & \textbf{Ghi} & \textbf{Trạng thái sau} \\ \midrule
+  \endhead
+  \code{silver} & Bronze/records của cửa sổ ngày (không cắt \code{as_of}) & 4 bảng Silver, \code{silver.json} & \code{SILVER_BUILT} \\
+  \code{dimensions} & toàn bộ Silver, bảng rộng, page context, crawl attempts & 7 dim + 1 bridge (\code{MERGE}), \code{dimensions.json} & \code{DIMENSIONS_BUILT} \\
+  \code{facts} & Silver, \code{dim_product_listing}, crawl audit & 6 fact (\code{MERGE}, partition \code{date_key}), \code{facts.json} & \code{FACTS_BUILT} \\
+  \code{marts} & star tại version vừa dựng, cắt \code{as_of}, bỏ quảng cáo & 12 mart vào \code{runs/run_id=<run>/}, \code{marts.json} & \code{GOLD_WRITTEN} \\
+  \code{quality} & Silver cắt \code{as_of}, mart, star, audit & \code{audit.marketplace_quality_result}, \code{quality.json}, manifest & \code{QUALITY_PASSED} / \code{QUALITY_FAILED} / \code{HELD} \\
+  \code{publish} & mart, manifest & \code{staging.*} \ra\ \code{cache.marketplace_*}, \code{audit.marketplace_cache_version} & \code{PUBLISHED} / \code{HELD} \\
+  \code{promote} & manifest, \code{current.json} & \code{current.json} (CAS) & \code{PROMOTED} / \code{HELD} \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{55mm}Y@{}}
+  \caption{Cờ của \texttt{ecomdata.processing.batch run}}\label{tab:cli-flags}\\
+  \toprule
+  \textbf{Cờ} & \textbf{Tác dụng} \\
+  \midrule
+  \code{--stage <s>} (lặp được) / \code{--all} & chọn stage \\
+  \code{--resume} & mở lại run FAILED / QUALITY\_FAILED \\
+  \code{--force} & chạy lại một stage đã đạt mốc, không đổi trạng thái \\
+  \code{--allow-backfill} & cho promote run có \code{as_of} cũ hơn run đang current \\
+  \code{--quality-only} & dừng ở HELD sau quality, không publish \\
+  \code{--silver-since D}, \code{--late-days N}, \code{--rebuild} & cửa sổ của stage \code{silver} \\
+  \code{--silver-uri}, \code{--gold-root-uri} & đổi gốc lưu; gold root khác mặc định \ra\ scratch run (không manifest, HELD) \\
+  \code{--skip-postgres} & audit và quality trong bộ nhớ, không lock, không publish; crawl audit vẫn được đọc \\
+  \bottomrule
+\end{xltabular}
+
+\section{Triển khai và vận hành}
+\begin{xltabular}{\linewidth}{@{}L{32mm}Y L{30mm}@{}}
+  \caption{Profile Docker Compose}\label{tab:profiles}\\
+  \toprule
+  \textbf{Profile} & \textbf{Service} & \textbf{Kiểu} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Profile} & \textbf{Service} & \textbf{Kiểu} \\ \midrule
+  \endhead
+  {}(lõi) & \code{kafka} (4.2.0, KRaft), \code{kafka-init}, \code{minio}, \code{minio-init} (bucket \code{ecommerce-bronze/silver/gold}), \code{redis} 8.6.2, \code{postgres-dw} 18.3 (chạy \code{init_postgres.sql}), \code{elasticsearch} 8.18.1 (heap 1 GB) & dịch vụ, \code{unless-stopped} \\
+  \code{crawl} / \code{crawl-browser} & \code{crawl-worker}, \code{crawl-worker-lazada} & dài hạn \\
+  \code{speed} & \code{speed} & dài hạn \\
+  \code{batch} & \code{batch-once} & công cụ một lần (\code{run --rm}) \\
+  \code{orchestration} & \code{airflow-init}, \code{airflow-api-server} (:8084), \code{airflow-scheduler}, \code{airflow-dag-processor} & dịch vụ \\
+  \code{serve} & \code{kibana}, \code{kibana-marketplace-setup}, \code{superset}, \code{superset-init} & dịch vụ, khởi tạo một lần \\
+  \code{ops} & \code{ops} (\code{python -m ecomdata.ops}), \code{es-projector} & công cụ, dài hạn \\
+  \code{smoke} & \code{stub-source} & kiểm thử offline \\
+  \code{legacy-scheduler} & \code{batch-scheduler} (vòng lặp cũ trước Airflow) & không dùng nữa \\
+  file observability & \code{loki}, \code{prometheus}, \code{alloy}, \code{grafana} (:3001), bind 127.0.0.1 & dịch vụ \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{62mm}Y@{}}
+  \caption{Lệnh vận hành}\label{tab:mp-verbs}\\
+  \toprule
+  \textbf{Verb} & \textbf{Việc} \\
+  \midrule
+  \code{up [-With speed,serve,...]} & bật lõi + các profile \\
+  \code{status}, \code{validate} & trạng thái crawl/speed/batch/pointer; kiểm tra tính đúng \\
+  \code{seed}, \code{migrate} & thêm task frontier; áp lại DDL \\
+  \code{batch -AsOf ... [-AllowBackfill] [-QualityOnly]} & chạy batch \code{--all} ngoài Airflow \\
+  \code{dags list|pause|unpause} & điều khiển DAG \\
+  \code{backup}, \code{restore -BackupId} & sao lưu, khôi phục \\
+  \code{smoke}, \code{drill d1..d11}, \code{bench}, \code{evaluate}, \code{evidence}, \code{demo} & kiểm thử, diễn tập sự cố, đo, gom bằng chứng \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{24mm}Y@{}}
+  \caption{19 luật cảnh báo Grafana}\label{tab:alerts}\\
+  \toprule
+  \textbf{Nhóm} & \textbf{Cảnh báo} \\
+  \midrule
+  Hạ tầng & endpoint-down, host-memory $>$ 90\,\%, disk $>$ 85\,\%, OOM, restart-loop, no-metrics \\
+  Pipeline & crawl-stopped, crawl-blocked ($>$ 20\,\% RATE\_LIMITED/BLOCKED), circuit-open, speed-stale, speed-lag ($>$ 5000 offset),
+             batch-stale (window promote mới nhất $>$ 2,5 h), batch-failed, quality-mandatory FAIL, dlq-burst ($>$ 100/30 phút),
+             consumer-lag ($>$ 10.000), error-burst (Loki) \\
+  Điều phối & dag-failed, scheduler-heartbeat ($>$ 120 s) \\
+  \bottomrule
+\end{xltabular}
+\input{chapters/appx/f1}
+\input{chapters/appx/f3}
+\input{chapters/appx/f4}
+\input{chapters/appx/f5}

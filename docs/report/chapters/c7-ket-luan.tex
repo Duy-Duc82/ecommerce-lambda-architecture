@@ -1,0 +1,59 @@
+% =====================================================================
+\chapter{Kết luận và hướng phát triển}\label{chap:conclusion}
+% =====================================================================
+Chương cuối đối chiếu kết quả của đồ án với các mục tiêu ban đầu, chỉ ra những hạn chế còn tồn tại và đề xuất hướng phát triển.
+
+\section{Kết quả đạt được}
+Đồ án đã xây dựng một hệ thống dữ liệu lớn theo kiến trúc Lambda trên nền lakehouse, bao quát toàn bộ chu trình từ thu thập, lưu trữ, xử lý tới phục vụ dữ liệu
+sàn thương mại điện tử cho hai nhóm người dùng là quản trị và phân tích. Bảng~\ref{tab:goals} đối chiếu từng mục tiêu ở Mục~\ref{sec:goals} với kết quả tương ứng.
+
+\begin{xltabular}{\linewidth}{@{}L{10mm}L{44mm}Y L{18mm}@{}}
+  \caption{Đối chiếu mục tiêu và kết quả}\label{tab:goals}\\
+  \toprule
+  \textbf{Mã} & \textbf{Mục tiêu} & \textbf{Kết quả} & \textbf{Mức độ} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Mã} & \textbf{Mục tiêu} & \textbf{Kết quả} & \textbf{Mức độ} \\ \midrule
+  \endhead
+  M1 & Thu thập liên tục, có trách nhiệm, không mất dữ liệu gốc & Giãn cách tối thiểu 2 s, tuân thủ robots.txt, có circuit breaker; phản hồi gốc được lưu trước mọi bước; giữ được khoảng 133 trường mỗi sản phẩm & đạt \\
+  M2 & Lưu trữ phân tầng và mô hình dữ liệu phục vụ phân tích & Bronze lưu phản hồi gốc và bản ghi nguyên văn (JSON nén); Silver và Gold trên Delta Lake; star schema có SCD2 gồm 7 dimension, 1 bridge, 6 fact; 12 mart, tới 1,97 triệu dòng Gold mỗi lượt chạy & đạt \\
+  M3 & Xử lý batch đúng, tái lập được, có kiểm soát chất lượng & 10/10 lượt chạy qua cổng 22 luật và được đưa vào phục vụ; star schema được chứng nhận; độ ổn định 99,997\,\% giữa các lượt chạy; chưa có phép kiểm chạy lại trực tiếp cùng một lượt & đạt, cần phép kiểm chạy lại trực tiếp \\
+  M4 & Xử lý speed với độ trễ khoảng một phút & p95 khoảng 57--62 s với trigger 30 s sau khi hết tồn đọng (giờ đầu 173,6 s); ngưỡng bão hoà 440 bản ghi/s trên benchmark, lớn hơn tải thực tế hơn một bậc & đạt khi ổn định \\
+  M5 & Phục vụ quản trị và phân tích (Superset, Kibana, Grafana) và vận hành được trên một máy cá nhân & Superset, Kibana, Grafana với 5 dashboard giám sát và 19 luật cảnh báo; sao lưu và khôi phục; 10 kịch bản diễn tập (chạy trên kiến trúc trước refactor); lượt chạy liên tục 9 giờ 16 phút trên một máy, dừng do giới hạn bộ nhớ & đạt \\
+  \bottomrule
+\end{xltabular}
+
+Ba mục tiêu M1, M2 và M5 đạt đầy đủ; hai mục tiêu M3 và M4 đạt kèm điều kiện. Mục tiêu M3 còn thiếu một phép kiểm chạy lại trực tiếp cùng một lượt chạy, còn
+mục tiêu M4 chỉ đạt độ trễ mong muốn sau khi tầng speed xử lý hết lượng bản tin tồn đọng. So với các hệ thống đã khảo sát
+ở Chương~\ref{chap:req}, điểm khác biệt của hệ thống nằm ở ba tính chất: lưu nguyên bản mọi phản hồi nên có thể dựng lại mọi tầng dữ liệu; chặn dữ liệu sai bằng cổng
+chất lượng trước khi phục vụ và đưa star schema về bản đã chứng nhận khi cần; và đo, công bố độ tươi, độ phủ của từng nguồn để người quản trị biết dữ liệu có đủ tin cậy hay không.
+
+\section{Hạn chế}\label{sec:limitations}\label{sec:risks}
+Đồ án còn các hạn chế sau:
+\begin{itemize}
+  \item \textbf{Quy mô dữ liệu còn nhỏ so với hạ tầng.} Tiki chỉ được thu thập trang đầu của mỗi danh mục, và hệ thống chạy trên một máy với mỗi dịch vụ một bản.
+        Các số đo hiệu năng không thể ngoại suy cho cụm nhiều nút; thực nghiệm mở rộng theo số executor và phép so sánh với phương án chạy trên một tiến trình chưa được thực hiện.
+  \item \textbf{Star schema được dựng lại toàn bộ ở mỗi lượt chạy.} Giai đoạn \code{dimensions} mất 217--259 s và sẽ tăng tuyến tính theo lượng lịch sử tích luỹ.
+  \item \textbf{Chỉ một nguồn dùng được cho đánh giá.} Lazada chặn truy cập sau khoảng 76 trang, còn Shopee không thể thu thập một cách hợp lệ.
+  \item \textbf{Chưa bảo trì bảng Delta.} \code{OPTIMIZE}, \code{VACUUM} chưa chạy định kỳ và các lượt chạy Gold cũ chưa được xoá, nên tệp nhỏ và phiên bản cũ sẽ tích luỹ khi chạy dài ngày.
+  \item \textbf{Một lỗi tiềm ẩn ở hàng đợi thu thập.} Khi circuit breaker mở lâu, số lần thử của một tác vụ có thể vượt giới hạn và làm lệnh lấy việc thất bại cho cả lô;
+        lỗi này được suy ra từ mã nguồn và chưa được tái hiện.
+  \item \textbf{Chưa kiểm chứng ngoài máy cục bộ.} Mã đã tách cấu hình phiên Spark và vị trí lưu trữ, và có sẵn cấu hình gói triển khai cho Databricks, nhưng
+        hệ thống chưa được chạy thử trên nền tảng đám mây.
+  \item \textbf{Bộ diễn tập sự cố chưa được chạy lại trên mã hiện tại.} Các kịch bản D1--D11 mới chạy trên kiến trúc trước refactor; kiến trúc hiện tại mới được
+        kiểm bằng năm thí nghiệm gây lỗi thủ công, và sự cố của PostgreSQL chưa được diễn tập.
+  \item \textbf{Luật khuyến mãi chưa được kiểm bằng nhãn tay.} Tỉ lệ gắn cờ của mart độ tin cậy khuyến mãi (34,9--60,6\,\%) vượt ngưỡng đặt trước và chưa được đối chiếu với dữ liệu gán nhãn.
+\end{itemize}
+
+\section{Hướng phát triển}
+Các hướng phát triển, sắp theo mức độ ưu tiên:
+\begin{itemize}
+  \item \textbf{Ngắn hạn}: sửa lỗi hàng đợi thu thập kèm bài kiểm thử tái hiện; bổ sung bảo trì bảng Delta và chính sách lưu giữ lượt chạy; gán nhãn một mẫu khuyến mãi để hiệu chỉnh luật.
+  \item \textbf{Mở rộng xử lý}: dựng star schema tăng dần theo cửa sổ ngày, dùng lại quy tắc ở Mục~\ref{sec:contrib-window}; chạy thử tầng batch trên một nền tảng
+        đám mây như Databricks, dùng các công tắc cấu hình sẵn có, để kiểm chứng khả năng chuyển đổi nền tảng và đo khả năng mở rộng theo số worker.
+  \item \textbf{Mở rộng nguồn dữ liệu}: bổ sung Shopee qua Affiliate Open API khi được cấp quyền; thu thập thêm các trang sau của mỗi danh mục trong giới hạn lịch sự.
+  \item \textbf{Mở rộng ứng dụng phân tích}: ghép cùng một sản phẩm giữa các sàn để so sánh giá; dự báo nhu cầu theo danh mục khi có ít nhất ba tuần dữ liệu liên tục.
+\end{itemize}
+
+Tóm lại, đồ án cho thấy một hệ thống dữ liệu lớn theo kiến trúc Lambda có thể được xây dựng và vận hành ổn định trên tài nguyên của một máy cá nhân mà vẫn bảo đảm các
+tính chất cốt lõi: không mất dữ liệu gốc, kết quả phân tích tái lập được và được kiểm soát chất lượng trước khi phục vụ, cùng khả năng phát hiện thay đổi gần thời gian thực.

@@ -1,0 +1,45 @@
+% ---------------------------------------------------------------------
+%  Tóm tắt (tiếng Việt) và Abstract (tiếng Anh)
+%  Bố cục mỗi bản: bối cảnh -> mục tiêu -> phương pháp/công nghệ (chi tiết kết quả đo nằm ở Chương 5).
+% ---------------------------------------------------------------------
+\chapter*{Tóm tắt nội dung đồ án}
+\addcontentsline{toc}{chapter}{Tóm tắt nội dung đồ án}
+\markboth{Tóm tắt}{}
+
+Dữ liệu trên các sàn thương mại điện tử như danh mục sản phẩm, giá bán, khuyến mãi và tình trạng còn hàng thay đổi liên tục, nhưng sàn chỉ hiển thị
+trạng thái tại thời điểm truy cập. Muốn quản trị và phân tích nguồn dữ liệu này, cần một hệ thống thu thập liên tục, lưu lại lịch sử, xử lý ở quy mô lớn
+và bảo đảm số liệu đủ tin cậy trước khi đưa tới người dùng.
+
+Đồ án xây dựng một hệ thống dữ liệu lớn theo kiến trúc Lambda phục vụ hai nhóm người dùng: nhóm quản trị cần theo dõi tình trạng thu thập, độ tươi,
+độ phủ và chất lượng dữ liệu; nhóm phân tích cần trạng thái hiện tại và lịch sử của catalog và giá, cùng các thay đổi gần thời gian thực.
+Nguồn dữ liệu chính là sàn Tiki; Lazada được dùng để minh hoạ khả năng bổ sung nguồn.
+
+Hệ thống thu thập theo mô hình ELT: mọi phản hồi HTTP được lưu nguyên vẹn vào tầng Bronze trên kho đối tượng, từ đó dữ liệu đi theo hai đường.
+Tầng batch dùng Apache Spark và Delta Lake để dựng tầng Silver, một star schema có SCD2 (7 dimension, 1 bridge, 6 fact) và 12 mart theo chu kỳ một giờ;
+mỗi lượt chạy phải vượt qua cổng chất lượng gồm 22 luật trước khi được công bố sang PostgreSQL và Superset. Tầng speed dùng Kafka và
+Spark Structured Streaming để phát hiện 7 loại thay đổi theo từng sản phẩm và đưa kết quả tới Elasticsearch, Redis và Kibana.
+Apache Airflow điều phối, Grafana giám sát, và toàn bộ hệ thống được triển khai bằng Docker Compose trên một máy cá nhân. Các mart phân tích lịch sử giá,
+giá bất thường và độ tin cậy khuyến mãi là những ứng dụng minh hoạ của dữ liệu mà hệ thống tạo ra.
+
+\textbf{Từ khoá}: dữ liệu lớn, kiến trúc Lambda, lakehouse, Delta Lake, Spark Structured Streaming, thu thập web, thương mại điện tử.
+
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+\markboth{Abstract}{}
+
+Data on e-commerce marketplaces, such as product catalogues, prices, discounts and stock status, changes constantly, yet a marketplace only shows its
+state at the moment of access. Managing and analysing this data requires a system that collects it continuously, keeps its history, processes it at scale
+and ensures that the figures are trustworthy before they reach users.
+
+This thesis builds a big data system based on the Lambda architecture that serves two groups of users: operators, who need to monitor collection status,
+data freshness, coverage and quality; and analysts, who need the current and historical state of catalogues and prices as well as near-real-time changes.
+The main data source is the Tiki marketplace; Lazada illustrates how a new source can be added.
+
+Collection follows an ELT approach: every HTTP response is stored unmodified in a Bronze layer on object storage, from which two paths read.
+The batch layer uses Apache Spark and Delta Lake to build a Silver layer, a star schema with SCD Type~2 (7 dimensions, 1 bridge, 6 facts) and
+12 marts every hour; each run must pass a 22-rule quality gate before it is published to PostgreSQL and Superset. The speed layer uses Kafka and
+Spark Structured Streaming to detect 7 kinds of per-product change and serves them through Elasticsearch, Redis and Kibana. Apache Airflow orchestrates
+the pipelines, Grafana monitors them, and the whole system is deployed with Docker Compose on a single personal computer. Marts for price history, price anomalies and discount
+credibility serve as example applications of the data the system produces.
+
+\textbf{Keywords}: big data, Lambda architecture, lakehouse, Delta Lake, Spark Structured Streaming, web crawling, e-commerce.

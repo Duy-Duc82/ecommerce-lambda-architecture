@@ -1,0 +1,38 @@
+\section{Vận hành và đánh giá}
+Mục này giữ bảng mục tiêu mức dịch vụ của Mục~\ref{chap:ops} và bảng tiêu chí đánh giá chi tiết của các mart phân tích ở Mục~\ref{sec:eval-ml}.
+
+\begin{xltabular}{\linewidth}{@{}L{36mm}Y L{40mm}@{}}
+  \caption{Mục tiêu mức dịch vụ và cảnh báo tương ứng}\label{tab:slo}\\
+  \toprule
+  \textbf{Chỉ số (SLI)} & \textbf{Mục tiêu} & \textbf{Cảnh báo tương ứng} \\
+  \midrule
+  Độ tươi batch & lượt chạy được đưa vào phục vụ gần nhất không cũ hơn 2,5 giờ & batch-stale \\
+  Tỉ lệ lượt chạy thành công & mọi lượt chạy sau lượt đầu tiên đều được đưa vào phục vụ & batch-failed, quality-mandatory \\
+  Độ trễ speed & micro-batch hoàn thành trong chu kỳ trigger, độ trễ tiêu thụ $\le$ 5000 offset & speed-lag, consumer-lag, speed-stale \\
+  Thu thập & có lượt thu thập thành công; tỉ lệ bị chặn $\le$ 20\,\% & crawl-stopped, crawl-blocked, circuit-open \\
+  Bản tin lỗi & DLQ $\le$ 100 bản tin trong 30 phút & dlq-burst \\
+  \bottomrule
+\end{xltabular}
+
+\begin{xltabular}{\linewidth}{@{}L{35mm}Y L{30mm}C{14mm}@{}}
+  \caption{Tiêu chí đánh giá mart độ tin cậy khuyến mãi và kết quả (04:09 UTC, 14/11/2026)}\label{tab:ml-criteria}\\
+  \toprule
+  \textbf{Tiêu chí} & \textbf{Số đo} & \textbf{Ngưỡng} & \textbf{Kết quả} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Tiêu chí} & \textbf{Số đo} & \textbf{Ngưỡng} & \textbf{Kết quả} \\ \midrule
+  \endhead
+  batch\_runs & 10 lượt chạy hoàn thành, 10 lượt được đưa vào phục vụ & mọi lượt sau lượt đầu & đạt \\
+  coverage\_rule & cổng chất lượng đạt, giá trị quan sát 0,148 & đạt và $> 0$ & đạt \\
+  grain & 253.198 = 253.198 & bằng nhau & đạt \\
+  row\_invariants & 0 vi phạm ở 4 phép kiểm & 0 & đạt \\
+  history\_rules & ngày 14/11: 190 dòng có lý do dựa trên lịch sử & $> 0$ & đạt \\
+  category\_reconciles & không có chênh lệch & chênh lệch 0 & đạt \\
+  stability & trường hợp xấu nhất 99,997\,\% giữ nguyên (7 cặp lượt chạy) & $\ge$ 99\,\% & đạt \\
+  marts (hiệu năng) & cơ sở 88,4 s, xấu nhất 105,4 s (+19,3\,\%) & $\le$ 30\,\% & đạt \\
+  fit & 0,11--0,13 s, mẫu 56.243--66.575 dòng & $<$ 60 s & đạt \\
+  ranked\_rows & 66.824 dòng có thứ hạng & khớp & đạt \\
+  \textbf{flag\_share} & ngày 14/11: 151/249 = 60,6\,\%; ngày 13/11: 5.686/16.284 = 34,9\,\% & 1--10\,\% & \textbf{không đạt} \\
+  rule\_ml\_agreement & lift 6,15 (ngày 13/11: 2,17) & $\ge$ 2,0 & đạt \\
+  \bottomrule
+\end{xltabular}

@@ -1,0 +1,20 @@
+\subsection{Hiện thực các luật phân tích trong mart}\label{sec:analytics-impl}
+Các chỉ số định nghĩa ở Mục~\ref{sec:analytics} được tính trong giai đoạn \code{marts}, trên star schema tại đúng version mà lượt chạy đã dựng
+và chỉ với các bản quan sát không muộn hơn mốc \code{as_of}.
+
+Với giá bất thường (mart \code{price_anomaly_daily}), hệ thống dùng hàm cửa sổ để lấy giá của mỗi sản phẩm niêm yết (offer) trong 14 ngày quan sát trước,
+tính trung vị và MAD theo công thức~\eqref{eq:mad}, và chuyển sang rào IQR theo công thức~\eqref{eq:iqr} khi MAD bằng 0
+(Hình~\ref{fig:fig-3-4-cay-quyet-dinh-anomaly}). Tham số và phiên bản luật được ghi trên từng dòng kết quả, nên mỗi phán quyết đều kiểm tra lại được.
+
+\diagramslot{fig-3-4-cay-quyet-dinh-anomaly}
+  {Cây quyết định giá bất thường}
+  {Mỗi giá được so với lịch sử 14 ngày của chính offer; ưu tiên MAD, MAD = 0 thì lùi về IQR; thiếu lịch sử hoặc thiếu độ phân tán thì không phán xét.}
+  {Hình 3.4 — \texttt{docs/system/03-xu-ly-trong-tang.md} §3.7 (10 node)}
+  {Phân loại giá bất thường theo lịch sử của chính sản phẩm}
+
+Ứng dụng đánh giá độ tin cậy khuyến mãi (mart \code{discount_credibility_daily}) tính các đại lượng theo công thức~\eqref{eq:disp}--\eqref{eq:gap} với giá
+tham chiếu là giá thấp nhất trong 30 ngày trước, rồi tính điểm luật theo công thức~\eqref{eq:rule-score}. Isolation Forest chỉ bổ sung thứ hạng phần trăm trong
+từng sàn và ngày; khi thiếu thư viện scikit-learn, các luật vẫn được tính bình thường.
+
+Với bộ đếm hiển thị (counter), mart \code{counter_delta_daily} giữ đồng thời tổng chênh lệch thô và tổng chênh lệch của các bước chuyển hợp lệ, kèm số bước
+chuyển hợp lệ, số bước chuyển không hợp lệ và lý do, để người phân tích tự quyết định cách xử lý bước chuyển bất thường thay vì để hệ thống âm thầm cắt bỏ.

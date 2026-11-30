@@ -1,0 +1,95 @@
+% =====================================================================
+\chapter{Giới thiệu đề tài}\label{chap:intro}
+% =====================================================================
+Chương này trình bày bối cảnh hình thành đề tài, xác định mục tiêu và phạm vi, nêu định hướng giải pháp cùng các đóng góp chính,
+và cuối cùng mô tả bố cục của đồ án.
+
+\section{Đặt vấn đề}
+Thương mại điện tử đã trở thành một kênh mua sắm chủ đạo tại Việt Nam. Trên các sàn như Tiki, Lazada hay Shopee, mỗi danh mục chứa
+hàng nghìn sản phẩm, và các thuộc tính như giá bán, giá niêm yết, mức giảm, tình trạng còn hàng hay thứ hạng hiển thị thay đổi
+nhiều lần trong một ngày.
+
+\todo{Thêm 2--3 số liệu thị trường có trích dẫn, ví dụ quy mô thị trường TMĐT bán lẻ Việt Nam và tốc độ tăng trưởng
+(Sách trắng Thương mại điện tử Việt Nam của Cục TMĐT và Kinh tế số, Bộ Công Thương; hoặc báo cáo e-Conomy SEA của Google, Temasek, Bain).
+Lấy đúng năm và con số từ bản gốc, thêm mục vào \texttt{references.bib}.}
+
+Thông tin mà sàn hiển thị chỉ phản ánh trạng thái tại thời điểm truy cập; lịch sử của catalog, của giá và của khuyến mãi không được lưu lại cho người
+bên ngoài. Muốn phân tích biến động giá theo sản phẩm, người bán hay danh mục, hoặc muốn kiểm tra một mức giảm giá so với mức giá trước đó, cần có một
+hệ thống tự quan sát liên tục và tích luỹ lịch sử. Hệ thống đó đồng thời phải được quản trị: người vận hành cần biết dữ liệu được thu thập tới đâu,
+cập nhật lần cuối khi nào, có lỗi hay không, và số liệu đưa lên dashboard đã được kiểm tra hay chưa.
+
+Bài toán này mang đầy đủ các đặc trưng của dữ liệu lớn. Về tốc độ phát sinh (\emph{velocity}), dữ liệu đến liên tục và không đều: một lượt quét
+toàn bộ danh mục của Tiki tạo ra hơn 14 nghìn lượt tải trang trong khoảng 4 giờ. Về tính đa dạng (\emph{variety}), mỗi sản phẩm Tiki có khoảng
+133 trường lá trong JSON nhúng, Lazada trả về một cấu trúc hoàn toàn khác qua XHR, và cấu trúc của cả hai nguồn có thể thay đổi bất kỳ lúc nào.
+Về khối lượng (\emph{volume}), 6 giờ thu thập Tiki tạo ra khoảng 460 MB dữ liệu Bronze, và mỗi lượt chạy batch xử lý gần 2 triệu dòng Gold.
+Bên cạnh đó, hai nhu cầu của người dùng kéo về hai phía: số liệu phân tích phải \emph{chính xác} và tái lập được, trong khi thay đổi trên sàn
+phải được phát hiện \emph{nhanh}. Đây chính là loại bài toán mà kiến trúc Lambda~\cite{marz2015bigdata} được đề xuất để giải quyết.
+
+\section{Mục tiêu và phạm vi đề tài}
+\subsection{Mục tiêu}\label{sec:goals}
+Đồ án hướng tới xây dựng một hệ thống dữ liệu lớn hoàn chỉnh, từ khâu thu thập tới khâu phục vụ, với năm mục tiêu có thể đo lường như sau.
+
+\begin{enumerate}[label=\textbf{M\arabic*.}]
+  \item \textbf{Thu thập liên tục, có trách nhiệm và không mất dữ liệu gốc.} Việc thu thập diễn ra theo lịch có ưu tiên, tôn trọng robots.txt
+        và giãn cách tối thiểu 2 giây cho mỗi yêu cầu tới cùng một máy chủ; mọi phản hồi, kể cả phản hồi lỗi, được lưu nguyên vẹn.
+  \item \textbf{Lưu trữ phân tầng và mô hình dữ liệu phục vụ phân tích.} Dữ liệu được tổ chức thành các tầng Bronze, Silver và Gold; tầng Gold gồm
+        một star schema có SCD2 dùng chung và 12 mart theo lượt chạy.
+  \item \textbf{Xử lý batch chính xác, tái lập được và có kiểm soát chất lượng.} Star schema và mart được dựng lại mỗi giờ; chỉ những lượt chạy
+        vượt qua cổng chất lượng mới được phục vụ; chạy lại cho cùng một kết quả.
+  \item \textbf{Xử lý speed có độ trễ thấp.} Các thay đổi về giá, tồn kho và giảm giá xuất hiện trên Kibana trong khoảng 1 phút kể từ khi được thu thập.
+  \item \textbf{Phục vụ quản trị và phân tích (Superset, Kibana, Grafana) và vận hành được trên một máy cá nhân.} Dữ liệu được đưa tới người dùng
+        qua Superset, Kibana và Grafana; hệ thống chạy trên một máy cá nhân trong các lượt 5--6 giờ, có giám sát, sao lưu và diễn tập sự cố.
+\end{enumerate}
+
+\subsection{Phạm vi}
+Đồ án chỉ sử dụng dữ liệu công khai mà một khách vãng lai nhìn thấy trên trang danh mục. Tiki là nguồn dữ liệu chính, và với mỗi danh mục
+chỉ trang đầu tiên (40 sản phẩm) được thu thập. Lazada được dùng để chứng minh khả năng bổ sung nguồn mới; do nguồn này chặn truy cập
+tự động sau một thời gian ngắn, dữ liệu Lazada không được dùng trong phần đánh giá. Shopee không được thu thập vì trang chủ động chặn
+truy cập tự động. Hệ thống không có dữ liệu đơn hàng, doanh thu hay hành vi người dùng. Dự báo nhu cầu và ghép cùng một sản phẩm giữa các sàn
+nằm ngoài phạm vi đồ án.
+
+\section{Định hướng giải pháp}
+Hệ thống, mang tên \emph{Marketplace Price Intelligence}, được thiết kế theo kiến trúc Lambda kết hợp mô hình lakehouse~\cite{armbrust2021lakehouse}.
+Trình thu thập lưu nguyên vẹn mọi phản hồi và từng dòng sản phẩm vào tầng Bronze trên kho đối tượng MinIO,
+mà không lựa chọn trường ở thời điểm thu thập. Từ tầng Bronze, dữ liệu đi theo hai đường. Tầng batch chạy mỗi giờ trên Spark, chuẩn hoá dữ liệu vào
+tầng Silver, dựng star schema và 12 mart trên Delta Lake, kiểm tra 22 luật chất lượng và chỉ sau đó mới công bố kết quả sang PostgreSQL để Superset
+hiển thị. Tầng speed đọc bản sao của dữ liệu Bronze trên Kafka, phát hiện 7 loại thay đổi bằng Spark Structured Streaming có trạng thái, rồi đưa kết quả
+tới Elasticsearch, Redis và Kibana. Airflow đảm nhận điều phối và Grafana đảm nhận giám sát. Hình~\ref{fig:fig-1-0-tong-quan-giai-phap} tóm tắt
+định hướng này; kiến trúc chi tiết được trình bày ở Chương~\ref{chap:design}.
+
+\diagramslot{fig-1-0-tong-quan-giai-phap}
+  {Tổng quan giải pháp}
+  {Bản rút gọn của Hình 4.1: sàn \ra\ thu thập \ra\ Bronze \ra\ hai nhánh batch và speed \ra\ người dùng. Chỉ tên khối và mũi tên.}
+  {rút gọn từ \texttt{docs/system/01-tong-quan.md} §1.2}
+  {Tổng quan giải pháp với một tầng Bronze và hai đường xử lý}
+
+\section{Đóng góp chính}
+Đồ án có bốn đóng góp kỹ thuật, được phân tích chi tiết ở Chương~\ref{chap:contrib}, cùng một bộ công cụ vận hành cho toàn hệ thống.
+
+\begin{itemize}
+  \item Quy trình thu thập ELT theo nguyên tắc lưu bản gốc trước: phản hồi được lưu nguyên vẹn trước mọi bước kiểm tra hay phân tích cú pháp,
+        nhờ đó hệ thống giữ được khoảng 133 trường của mỗi sản phẩm thay vì 17 trường như phiên bản ban đầu và có thể dựng lại mọi tầng phía sau.
+  \item Cơ chế mỗi lượt chạy sở hữu một cửa sổ ngày, kết hợp với star schema được chứng nhận qua cổng chất lượng: lượt chạy lại hoặc chạy bù không làm
+        hỏng dữ liệu của các lượt chạy mới hơn, và lượt chạy thất bại không để lại star schema sai lệch.
+  \item Ba cải tiến trên đích ghi của tầng speed nhằm nâng thông lượng, và khắc phục một lỗi làm lùi mốc độ tươi của nguồn.
+  \item Hàng đợi thu thập tự duy trì lịch, có phân loại lỗi, thử lại và circuit breaker theo nguồn, bảo đảm thu thập có trách nhiệm.
+  \item Bộ công cụ vận hành cho hệ thống chạy trên một máy: giám sát với 19 luật cảnh báo, sao lưu và khôi phục nhất quán giữa lake và bộ nhớ đệm,
+        và bộ kịch bản diễn tập sự cố.
+\end{itemize}
+
+\section{Bố cục đồ án}
+Phần còn lại của đồ án gồm sáu chương.
+\textbf{Chương~\ref{chap:req}} khảo sát các giải pháp hiện có, so sánh các kiến trúc dữ liệu lớn, xác định nhu cầu của người dùng và phân tích
+yêu cầu chức năng cũng như phi chức năng.
+\textbf{Chương~\ref{chap:tech}} trình bày các công nghệ được sử dụng theo từng tầng của kiến trúc, kèm lý do lựa chọn so với các phương án thay thế.
+\textbf{Chương~\ref{chap:design}} mô tả thiết kế và triển khai hệ thống, bao gồm kiến trúc tổng thể, thu thập, lưu trữ và mô hình dữ liệu,
+xử lý theo lô và theo luồng, điều phối, chất lượng dữ liệu, phục vụ, triển khai và vận hành.
+\textbf{Chương~\ref{chap:eval}} trình bày các thực nghiệm và đánh giá kết quả.
+\textbf{Chương~\ref{chap:contrib}} phân tích các giải pháp kỹ thuật nổi bật theo cấu trúc vấn đề, giải pháp và kết quả.
+\textbf{Chương~\ref{chap:conclusion}} kết luận, nêu các hạn chế và hướng phát triển của đồ án.
+
+\section{Kết chương}
+Chương này đã xác định nhu cầu về một hệ thống dữ liệu lớn để quản trị và phân tích dữ liệu sàn thương mại điện tử, với hai yêu cầu đối lập:
+số liệu phân tích phải chính xác, còn thay đổi phải được phát hiện nhanh. Từ đó, đồ án đặt ra năm mục tiêu có thể đo lường và lựa chọn định hướng
+kiến trúc Lambda trên nền lakehouse. Chương~\ref{chap:req} sẽ đặt đề tài vào bối cảnh các giải pháp hiện có, lập luận cho lựa chọn kiến trúc này
+và phân tích chi tiết các yêu cầu của hệ thống.

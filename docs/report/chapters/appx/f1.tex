@@ -1,0 +1,19 @@
+\section{Luật đánh giá độ tin cậy khuyến mãi}
+Bảng~\ref{tab:discount-rules} liệt kê năm luật của ứng dụng đánh giá độ tin cậy khuyến mãi định nghĩa ở Mục~\ref{sec:analytics}. Mỗi luật ứng với một lý do
+nghi vấn và một trọng số $w_k$ dùng trong công thức~\eqref{eq:rule-score}; ba luật cuối chỉ được áp dụng khi sản phẩm có ít nhất 3 ngày lịch sử.
+
+\begin{xltabular}{\linewidth}{@{}L{48mm}Y C{16mm}C{22mm}@{}}
+  \caption{Luật đánh giá độ tin cậy khuyến mãi}\label{tab:discount-rules}\\
+  \toprule
+  \textbf{Lý do} & \textbf{Điều kiện kích hoạt} & \textbf{Trọng số $w_k$} & \textbf{Cần lịch sử ($\ge$ 3 ngày)} \\
+  \midrule
+  \code{PRICE_ABOVE_LIST} & $d_{\text{disp}} < 0$ & 40 & \\
+  \code{DISCOUNT_OVER_CAP} & $d_{\text{disp}} > 0{,}5$ (trần theo~\cite{nd81-2018}) & 30 & \\
+  \code{LIST_PRICE_RAISED} & $L$ lớn hơn mọi giá niêm yết trong cửa sổ & 30 & \cmark \\
+  \code{CLAIM_EXCEEDS_HISTORY} & $g > 0{,}20$ & 50 & \cmark \\
+  \code{NOT_BELOW_REFERENCE} & $d_{\text{disp}} > 0$ nhưng $d_{\text{eff}} \le 0$ & 20 & \cmark \\
+  \bottomrule
+\end{xltabular}
+
+Trạng thái của một dòng được xác định từ điểm $S$: \code{SUSPECT} khi $S \ge 50$; \code{QUESTIONABLE} khi $20 \le S < 50$; \code{CREDIBLE} khi không có lý do nào
+và sản phẩm đủ lịch sử; \code{INSUFFICIENT_HISTORY} khi không có lý do nào nhưng sản phẩm thiếu lịch sử; \code{NO_DISCOUNT} khi sàn không hiển thị mức giảm.

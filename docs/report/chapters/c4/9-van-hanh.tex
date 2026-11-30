@@ -1,0 +1,57 @@
+% =====================================================================
+\section{Vận hành: giám sát, sao lưu và xử lý sự cố}\label{chap:ops}
+% =====================================================================
+\src{observability/, src/ecomdata/ops/, scripts/init_postgres.sql, docs/RUNBOOK.md, docs/OBSERVABILITY.md}
+
+Nhóm người dùng quản trị cần biết hệ thống có đang chạy đúng và dữ liệu có còn đủ tin cậy hay không. Mục này trình bày hệ thống giám sát, quy trình bảo trì
+và sao lưu, và ma trận lỗi dùng làm căn cứ cho các diễn tập sự cố ở Mục~\ref{sec:eval-drills}.
+
+\subsection{Giám sát}
+Mọi tầng ghi trạng thái vận hành vào schema \code{audit} của PostgreSQL (Phụ lục~\ref{app:audit}); bản lưu dài hạn của nhật ký thu thập, trạng thái lượt chạy
+và kết quả kiểm tra chất lượng được đặt trong lake (ADR-0008). Trên nền đó, Grafana Alloy là bộ thu thập duy nhất cho cả log và metrics, như minh hoạ ở
+Hình~\ref{fig:fig-11-1-giam-sat}. Alloy gom log của container và của từng task Airflow vào Loki, và đẩy sang Prometheus các metrics hạ tầng (cAdvisor, độ trễ
+tiêu thụ Kafka, Redis, Elasticsearch, StatsD của Airflow) cùng kết quả các truy vấn SQL định kỳ trên bảng \code{audit.*}. Nhờ các truy vấn này, chỉ số của
+pipeline như số lượt thu thập thành công hay trạng thái lượt chạy batch được giám sát cùng chỗ với chỉ số hạ tầng, trên 5 dashboard Grafana.
+
+\diagramslot{fig-11-1-giam-sat}
+  {Kiến trúc giám sát}
+  {Container, Airflow và bảng \texttt{audit.*} \ra\ Alloy \ra\ Prometheus (metrics) và Loki (log) \ra\ Grafana (5 dashboard, 19 cảnh báo).}
+  {không có spec riêng; tham khảo \texttt{docs/OBSERVABILITY.md} và \texttt{docs/system/03-xu-ly-trong-tang.md} §3.10}
+  {Kiến trúc giám sát với Alloy là bộ thu thập duy nhất}
+
+Hệ thống định nghĩa 19 luật cảnh báo thuộc ba nhóm hạ tầng, pipeline và điều phối (Bảng~\ref{tab:alerts}, Phụ lục~\ref{app:details}). Các luật này xuất phát
+từ năm mục tiêu mức dịch vụ về độ tươi batch, tỉ lệ lượt chạy thành công, độ trễ speed, thu thập và bản tin lỗi; mỗi mục tiêu gắn với ít nhất một cảnh báo
+(Bảng~\ref{tab:slo}, Phụ lục~\ref{app:details}), nên vi phạm bất kỳ mục tiêu nào cũng được phát hiện tự động.
+
+\subsection{Bảo trì, sao lưu và khôi phục}
+Công việc bảo trì được gom vào DAG \code{marketplace_maintenance}, chạy hằng tuần với ba task tuần tự: dọn dữ liệu raw quá hạn, sao lưu và đo dung lượng lưu trữ.
+Thứ tự sao lưu và khôi phục được thiết kế để lake và cache luôn nhất quán. Khi sao lưu, phần Gold được chép trước, gồm pointer \code{current.json}, lượt chạy
+mà pointer trỏ tới và các manifest, sau đó tới toàn bộ Bronze và Silver cùng hai schema \code{audit} và \code{cache} của PostgreSQL; bản sao lưu bị từ chối
+nếu pointer và cache đang phản ánh hai lượt chạy khác nhau. Khi khôi phục, mọi tệp được đối chiếu mã băm SHA-256 trước khi ghi, pointer được ghi sau cùng,
+rồi toàn bộ được kiểm tra lại. Kafka, Elasticsearch, Redis và checkpoint của tầng speed không được sao lưu vì đều là dữ liệu dẫn xuất hoặc tạm thời, được
+làm đầy lại từ các lượt thu thập mới. Hệ thống chưa có bảo trì bảng Delta
+(\code{OPTIMIZE}, \code{VACUUM}) và chưa xoá các lượt chạy Gold cũ; hạn chế này được nêu ở Mục~\ref{sec:risks}.
+
+\subsection{Ma trận lỗi}\label{sec:failure-matrix}
+Mỗi thành phần được phân tích theo ba câu hỏi: ảnh hưởng tức thời khi thành phần đó hỏng, dữ liệu có bị mất hay không, và hệ thống phục hồi bằng cách nào.
+Bảng~\ref{tab:failure-matrix} tổng hợp kết quả. Nguyên tắc chung rút ra là không thành phần nào ngoài lake giữ bản duy nhất của dữ liệu: sự cố của Kafka,
+kho phục vụ hay một giai đoạn batch chỉ làm chậm hoặc tạm dừng việc phục vụ, không làm mất dữ liệu gốc.
+
+\begin{xltabular}{\linewidth}{@{}L{26mm}Y L{34mm}Y@{}}
+  \caption{Ma trận lỗi: ảnh hưởng, mất mát dữ liệu và cách phục hồi theo thành phần}\label{tab:failure-matrix}\\
+  \toprule
+  \textbf{Thành phần hỏng} & \textbf{Ảnh hưởng tức thời} & \textbf{Mất dữ liệu} & \textbf{Phục hồi} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Thành phần hỏng} & \textbf{Ảnh hưởng tức thời} & \textbf{Mất dữ liệu} & \textbf{Phục hồi} \\ \midrule
+  \endhead
+  Sàn chặn, giới hạn tốc độ & circuit mở 15 phút, task chuyển sang \code{RETRY_WAIT} & không & tự động; cảnh báo crawl-blocked, circuit-open \\
+  MinIO & trình thu thập gặp \code{STORAGE_ERROR} và thử lại; batch dừng & không, vì task chưa ghi được raw thì chưa được tính là thành công & tự động khi MinIO hoạt động trở lại \\
+  Kafka & trình thu thập gặp \code{PUBLISH_ERROR} và thử lại; tầng speed dừng & không, vì Bronze đã có dữ liệu và batch không phụ thuộc Kafka & tự động; tầng speed đọc tiếp từ checkpoint \\
+  Container speed & không có thay đổi mới trên Kibana & không & khởi động lại, tiếp tục từ checkpoint (thí nghiệm E1 ngày 31/10) \\
+  Elasticsearch, Redis & tầng speed dừng vì lỗi ghi và được Docker khởi động lại & không & micro-batch chạy lại từ checkpoint; việc ghi là idempotent \\
+  Một giai đoạn batch & lượt chạy \code{FAILED}; cache giữ lượt chạy trước & không & Airflow thử lại với \code{--resume} \\
+  Cổng chất lượng không đạt & lượt chạy \code{QUALITY_FAILED}, star được \code{RESTORE} & không; Superset giữ bản tốt gần nhất & khắc phục nguyên nhân, chạy lại với \code{--resume} \\
+  PostgreSQL & hàng đợi thu thập dừng, batch không công bố được & cache dựng lại được từ Gold; audit có bản trong lake & khôi phục từ bản sao lưu hoặc công bố lại từ lake \\
+  \bottomrule
+\end{xltabular}

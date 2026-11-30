@@ -1,0 +1,34 @@
+@startuml
+' Hình 3.4: cây quyết định giá bất thường (docs/system/03-xu-ly-trong-tang.md §3.7, processing/batch/anomaly.py)
+!include skin.iuml
+
+start
+#e8f5e9:last_price của offer trong ngày;
+if (Đủ lịch sử
+14 ngày?) then (không)
+  #ffffff:INSUFFICIENT_HISTORY;
+  stop
+else (có)
+endif
+if (MAD > 0?) then (có)
+  if (|z| robust
+vượt ngưỡng?) then (có)
+    #ffebee:ANOMALOUS_HIGH
+    hoặc _LOW;
+  else (không)
+    #e8f5e9:NORMAL;
+  endif
+elseif (IQR > 0?) then (có)
+  if (Ngoài khoảng
+IQR?) then (có)
+    #ffebee:ANOMALOUS_HIGH
+    hoặc _LOW;
+  else (không)
+    #e8f5e9:NORMAL;
+  endif
+else (không)
+  #ffffff:INSUFFICIENT_
+  DISPERSION;
+endif
+stop
+@enduml

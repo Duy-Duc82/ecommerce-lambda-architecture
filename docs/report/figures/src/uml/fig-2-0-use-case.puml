@@ -1,0 +1,35 @@
+@startuml
+' Hình 2.0: biểu đồ use case tổng quát (c2-khao-sat-yeu-cau.tex, Bảng tab:actors và UC01/UC03/UC05)
+!pragma layout smetana
+!include skin.iuml
+left to right direction
+skinparam packageStyle rectangle
+
+actor "Nhà phân tích giá" as A1
+actor "Người theo dõi\nthời gian thực" as A2
+
+rectangle "Marketplace Price Intelligence" {
+  usecase "UC01\nXem độ tin cậy\nkhuyến mãi" as UC01
+  usecase "UC02\nXem lịch sử giá" as UC02
+  usecase "UC03\nTheo dõi thay đổi\nthời gian thực" as UC03
+  usecase "UC04\nGiám sát pipeline" as UC04
+  usecase "UC05\nChạy lại lịch sử" as UC05
+  usecase "UC06\nThêm nguồn" as UC06
+  usecase "UC07\nThu thập theo lịch" as UC07
+  usecase "UC08\nSao lưu / khôi phục" as UC08
+}
+
+actor "Người vận hành" as A3
+actor "Kỹ sư dữ liệu" as A4
+actor "Hệ thống lập lịch" as A5 <<system>>
+
+A1 -- UC01
+A1 -- UC02
+A2 -- UC03
+UC05 -- A4
+UC06 -- A4
+UC04 -- A3
+UC08 -- A3
+UC07 -- A5
+UC08 -- A5
+@enduml

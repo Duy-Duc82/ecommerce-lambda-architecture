@@ -1,0 +1,369 @@
+% =====================================================================
+\chapter{Thực nghiệm và đánh giá}\label{chap:eval}\label{chap:perf}
+% =====================================================================
+Chương~\ref{chap:design} đã trình bày thiết kế và cách triển khai hệ thống. Chương này đánh giá mức độ hệ thống đáp ứng các yêu cầu phi chức năng
+đã đặt ra ở Mục~\ref{sec:nfr}, dựa trên số liệu đo được. Mục~\ref{sec:eval-env} và Mục~\ref{sec:eval-data} mô tả môi trường và quy mô dữ liệu.
+Mục~\ref{sec:eval-fullrun} trình bày một lượt chạy toàn luồng trên dữ liệu thật. Các mục tiếp theo đánh giá riêng từng khía cạnh: chính sách thu thập,
+thông lượng và độ trễ của tầng speed, khả năng mở rộng của tầng batch, tính tất định, khả năng chịu lỗi, chất lượng của các mart phân tích, bộ kiểm thử và
+khả năng chuyển đổi nền tảng. Mục~\ref{sec:eval-nfr} đối chiếu từng yêu cầu với kết quả đo, và Mục~\ref{sec:eval-limits} nêu các giới hạn của phép đo.
+
+% ---------------------------------------------------------------------
+\section{Môi trường thực nghiệm}\label{sec:eval-env}
+% ---------------------------------------------------------------------
+Mọi thực nghiệm được thực hiện trên máy tính cá nhân chạy Docker Desktop, mỗi dịch vụ một bản, theo các profile Docker Compose ở Bảng~\ref{tab:profiles}.
+Hai máy được sử dụng với vai trò khác nhau, như mô tả trong Bảng~\ref{tab:eval-machines}: máy thu thập chạy hệ thống trên dữ liệu thật của Tiki, còn máy
+phát triển chạy các benchmark và diễn tập trên trang giả hoặc dữ liệu phát lại để kết quả lặp lại được.
+
+\begin{xltabular}{\linewidth}{@{}L{30mm}Y Y@{}}
+  \caption{Máy thực nghiệm}\label{tab:eval-machines}\\
+  \toprule
+  & \textbf{Máy thu thập (PC)} & \textbf{Máy phát triển (laptop)} \\
+  \midrule
+  Mục đích & lượt chạy toàn luồng, benchmark \code{bench all} & benchmark chi phí tầng speed, diễn tập sự cố \\
+  Máy và VM Docker & Windows 11, RAM 31 GB; VM Docker 8 vCPU, 16 GB khi chạy benchmark (05/10), giới hạn 14 GB từ 31/10 & VM Docker 7,4 GiB, 12 CPU \\
+  Dữ liệu & dữ liệu thật của Tiki & trang giả (stub) và dữ liệu phát lại (\code{replayed_fixture}) \\
+  \bottomrule
+\end{xltabular}
+
+\todo{Điền cấu hình phần cứng thật của hai máy (CPU, RAM, ổ đĩa, phiên bản Windows và Docker Desktop).}
+
+Một yếu tố ảnh hưởng tới độ chính xác của phép đo độ trễ là đồng hồ của máy ảo Docker chạy nhanh hơn đồng hồ Windows khoảng 30 giây và đôi khi nhảy
+bước. Vì vậy các độ trễ của lượt chạy toàn luồng và của bước thu thập được tính từ hai mốc thời gian lấy trên cùng một đồng hồ (cùng trong máy ảo Docker).
+Ngoại lệ duy nhất là cột độ trễ ở Bảng~\ref{tab:eval-speed-load}: bộ sinh tải đóng dấu thời gian trên Windows, nên các giá trị trong cột này chưa được hiệu chỉnh
+và có thể cao hơn thực tế khoảng 30 s.
+
+% ---------------------------------------------------------------------
+\section{Bộ dữ liệu và quy mô}\label{sec:eval-data}
+% ---------------------------------------------------------------------
+Bảng~\ref{tab:eval-scale} tổng hợp các đại lượng mô tả quy mô dữ liệu, mỗi đại lượng kèm ngày đo. Hai đặc điểm đáng chú ý là tốc độ tăng của Bronze, khoảng
+460 MB sau 6 giờ thu thập Tiki, và số dòng Gold mỗi lượt chạy, tăng từ khoảng 1,43 triệu lên gần 1,97 triệu trong một lượt chạy toàn luồng. Cả hai cho thấy
+khối lượng dữ liệu tăng tuyến tính theo thời gian quan sát, do Bronze lưu nguyên bản và tầng batch dựng lại star schema từ toàn bộ lịch sử.
+
+\begin{xltabular}{\linewidth}{@{}L{62mm}L{40mm}Y@{}}
+  \caption{Quy mô dữ liệu đã đo}\label{tab:eval-scale}\\
+  \toprule
+  \textbf{Đại lượng} & \textbf{Giá trị} & \textbf{Ngày đo} \\
+  \midrule
+  Số trường lá của mỗi sản phẩm Tiki được giữ trong Bronze & khoảng 133 (trước khi chuyển sang ELT: 17) & 24/10/2026 \\
+  Tăng trưởng Bronze khi thu thập Tiki & 385 MB raw và 74 MB records trong 6 giờ & 31/10/2026 \\
+  Số lượt tải trang thành công trong một lượt quét toàn bộ & 14.023 trong khoảng 4 giờ & 13/11/2026 \\
+  Số dòng Gold mỗi lượt chạy & từ 1.432.017 tới 1.966.878 & 13--14/11/2026 \\
+  Số dòng của mart độ tin cậy khuyến mãi & 253.198 & 14/11/2026 \\
+  \bottomrule
+\end{xltabular}
+
+\todo{Bổ sung tổng tích luỹ tại thời điểm nộp: dung lượng Bronze/Silver/Gold trên MinIO (\texttt{ops storage-snapshot}), tổng số record, số sản phẩm niêm yết khác nhau,
+số ngày dữ liệu. Ngoại suy dung lượng cho 30 ngày từ tốc độ tăng đo được để lập luận về nhu cầu dữ liệu lớn.}
+
+% ---------------------------------------------------------------------
+\section{Lượt chạy toàn luồng 13--14/11/2026}\label{sec:eval-fullrun}
+% ---------------------------------------------------------------------
+\textbf{Mục đích.} Thực nghiệm này kiểm tra hệ thống khi mọi tầng cùng hoạt động trên dữ liệu thật trong nhiều giờ liên tục, qua đó đánh giá độ tươi của
+tầng batch (NFR-01), độ trễ của tầng speed (NFR-02) và khả năng chạy trên một máy (NFR-08).
+
+\textbf{Thiết lập.} Toàn bộ stack được bật: trình thu thập Tiki, Kafka, tầng speed, es-projector, Elasticsearch, Redis, MinIO, PostgreSQL, Airflow (batch mỗi giờ
+và discovery), hệ thống giám sát, Superset và Kibana. Hệ thống chạy liên tục từ 18:53 UTC ngày 13/11 tới 04:09 UTC ngày 14/11, tổng cộng khoảng
+\textbf{9 giờ 16 phút}, và được dừng chủ động khi bộ nhớ trống của máy chỉ còn 2,6 GB.
+
+\textbf{Kết quả.} Ở tầng batch, 10 lượt chạy liên tiếp từ \code{mp-20261113T1800Z} tới \code{mp-20261114T0300Z} đều qua cổng chất lượng và được đưa vào
+phục vụ (\textbf{10/10}). Ở tầng speed, không micro-batch nào thất bại, không có bản tin không hợp lệ và DLQ trống. Độ trễ p95 tính từ lúc thu thập tới lúc
+ghi xong là 173,6 s trong giờ đầu, khi tầng speed còn phải xử lý lượng bản tin tồn đọng trên Kafka, sau đó ổn định ở khoảng 57--62 s. Trình thu thập đạt
+khoảng 1.270 lượt thành công mỗi giờ trong 4 giờ đầu, tương ứng lượt quét toàn bộ danh mục; sau đó chỉ còn 25 trang mỗi giờ vì hàng đợi thu thập không còn
+việc đến hạn. Bảng~\ref{tab:measured} tổng hợp thời gian của các giai đoạn batch, còn Hình~\ref{fig:fig-12-1-gold-rows-theo-run},
+Hình~\ref{fig:fig-12-2-thoi-gian-stage} và Hình~\ref{fig:fig-12-3-do-tre-speed} biểu diễn diễn biến theo thời gian.
+
+\begin{xltabular}{\linewidth}{@{}L{58mm}L{46mm}Y@{}}
+  \caption{Hiệu năng tầng batch trong lượt chạy toàn luồng}\label{tab:measured}\\
+  \toprule
+  \textbf{Đại lượng} & \textbf{Giá trị} & \textbf{Ghi chú} \\
+  \midrule
+  Giai đoạn \code{dimensions} (nặng nhất) & 217--259 s & dựng lại toàn bộ star schema mỗi lượt chạy \\
+  Giai đoạn \code{marts} & 88--105 s & 10 lượt chạy \\
+  Giai đoạn \code{silver} & từ 38 s tăng lên 100--189 s & tăng theo cửa sổ ngày; chưa tách được nguyên nhân \\
+  Tổng thời gian một lượt chạy & khoảng 10--12 phút \todo{xác nhận từng lượt từ \texttt{timings/}} & so với chu kỳ 60 phút \\
+  Thời gian huấn luyện Isolation Forest & 0,11--0,13 s & 56--67 nghìn dòng \\
+  \bottomrule
+\end{xltabular}
+
+\chartslot{fig-12-1-gold-rows-theo-run}
+  {Biểu đồ: số dòng Gold theo run}
+  {Biểu đồ đường/cột, trục ngang là 10 run, trục dọc là tổng dòng Gold; tăng nhanh trong 4 giờ đầu (lượt quét) rồi gần như phẳng.}
+  {dòng \texttt{gold=} trong \texttt{docs/evidence/fullrun-20261114/theo-doi.log}}
+  {Số dòng Gold của mỗi lượt chạy trong lượt chạy toàn luồng 13--14/11/2026}
+
+\chartslot{fig-12-2-thoi-gian-stage}
+  {Biểu đồ: thời gian từng stage theo run}
+  {Cột chồng theo run: silver, dimensions, facts, marts, quality, publish + promote (phút).}
+  {\texttt{\_runs/run\_id=<run>/timings/<stage>.json}}
+  {Thời gian của từng giai đoạn batch qua 10 lượt chạy}
+
+\chartslot{fig-12-3-do-tre-speed}
+  {Biểu đồ: độ trễ speed p95 theo thời gian}
+  {Đường p95 một giờ tại mỗi lần kiểm (log không ghi p50); p95 từ 173,6 s (giờ đầu, xử lý tồn đọng) xuống khoảng 60 s.}
+  {\texttt{docs/evidence/fullrun-20261114/theo-doi.log}}
+  {Độ trễ của tầng speed trong lượt chạy toàn luồng 13--14/11/2026}
+
+\textbf{Phân tích.} Ba giai đoạn nặng nhất (\code{silver}, \code{dimensions}, \code{marts}) cộng lại mất khoảng 6--9 phút mỗi lượt chạy, nhỏ hơn nhiều so
+với chu kỳ 60 phút. Do đó lịch batch theo giờ khả thi trên một máy và còn dư thời gian cho dữ liệu tăng thêm. Giai đoạn \code{dimensions} chiếm phần lớn
+thời gian vì star schema được dựng lại toàn bộ ở mỗi lượt chạy; đây là giới hạn đã biết và được thảo luận ở Mục~\ref{sec:limitations}. Độ trễ ổn định
+của tầng speed vào khoảng hai lần chu kỳ trigger 30 s, phù hợp với cơ chế micro-batch: một thay đổi chờ trung bình nửa chu kỳ trước khi được đưa vào
+micro-batch, cộng thêm thời gian xử lý và ghi. Lượt chạy dừng do cạn bộ nhớ, không phải do lỗi phần mềm, cho thấy bộ nhớ là tài nguyên giới hạn trên máy thực nghiệm.
+
+% ---------------------------------------------------------------------
+\section{Thu thập và chính sách lịch sự}\label{sec:eval-crawl}
+% ---------------------------------------------------------------------
+\textbf{Mục đích.} Thực nghiệm này lượng hoá ảnh hưởng của chính sách giãn cách tối thiểu giữa hai yêu cầu (NFR-06) lên thông lượng thu thập, và kiểm tra
+lịch thu thập có được tuân thủ trên sàn thật hay không.
+
+\textbf{Thiết lập.} Ngày 05/10/2026, trình thu thập gửi 120 yêu cầu tới trang giả với hai cấu hình giãn cách: 2 giây (mặc định) và 0 giây (không giãn cách).
+Mỗi cấu hình được chạy 3 lần.
+
+\textbf{Kết quả.} Như Bảng~\ref{tab:eval-crawl} cho thấy, giãn cách 2 giây làm thông lượng giảm khoảng 2,9 lần, từ 0,939 xuống 0,329 yêu cầu mỗi giây;
+không cấu hình nào phát sinh lỗi.
+
+\begin{xltabular}{\linewidth}{@{}L{18mm}L{30mm}L{18mm}L{18mm}L{24mm}Y@{}}
+  \caption{Ảnh hưởng của giãn cách lên thông lượng thu thập}\label{tab:eval-crawl}\\
+  \toprule
+  \textbf{Giãn cách} & \textbf{Thời gian (s)} & \textbf{Yêu cầu/s} & \textbf{Dòng/s} & \textbf{Độ trễ p50 (ms)} & \textbf{Lỗi} \\
+  \midrule
+  2 s & 365 (358--372) & 0,329 & 8,88 & 2.527 & 0 \\
+  0 s & 128 (122--134) & 0,939 & 25,4 & 562 & 0 \\
+  \bottomrule
+\end{xltabular}
+
+\textbf{Phân tích.} Mức giảm thông lượng là chi phí có chủ đích để tôn trọng tài nguyên của sàn. Trên Tiki thật (04/10), 60/60 lượt thu thập thành công,
+100\,\% khoảng cách giữa hai lần thu thập cùng một trang nằm trong 110\,\% chu kỳ đã đặt, và thời gian từ lúc tải xong tới lúc bản tin vào Kafka có p50 là 29 ms,
+p95 là 445 ms. Trong lượt chạy ngày 31/10/2026, hai lần gửi yêu cầu HTTP thực tế tới cùng một máy chủ luôn cách nhau ít nhất 2 s.
+
+% ---------------------------------------------------------------------
+\section{Thông lượng và độ trễ của tầng speed}\label{sec:eval-speed}
+% ---------------------------------------------------------------------
+\textbf{Mục đích.} Thực nghiệm này xác định ngưỡng tải mà tầng speed còn xử lý kịp và độ trễ tương ứng, để đánh giá dư địa năng lực so với tải thật (NFR-02).
+
+\textbf{Thiết lập.} Ngày 05/10/2026, trên máy thu thập, một bộ sinh tải đẩy bản tin vào Kafka với tốc độ cố định trong 300 giây ở ba mức 50, 200 và 1000
+bản tin mỗi giây, mỗi mức 3 lần trên dữ liệu phát lại; hệ thống ghi lại tốc độ xử lý, thời gian micro-batch và độ trễ.
+
+\textbf{Kết quả.} Bảng~\ref{tab:eval-speed-load} trình bày tốc độ xử lý và độ trễ ở ba mức tải. Cột độ trễ dùng hai đồng hồ khác nhau và chưa được hiệu chỉnh
+(Mục~\ref{sec:eval-env}), nên chỉ có giá trị so sánh giữa các mức tải.
+
+\begin{xltabular}{\linewidth}{@{}L{22mm}L{22mm}L{22mm}L{14mm}L{22mm}Y@{}}
+  \caption{Tầng speed dưới tải cố định}\label{tab:eval-speed-load}\\
+  \toprule
+  \textbf{Tải yêu cầu} & \textbf{Tải thực phát} & \textbf{Xử lý (dòng/s)} & \textbf{Kịp?} & \textbf{Batch p50 (s)} & \textbf{Độ trễ p50 (s)} \\
+  \midrule
+  50/s & 50 & 50,2 & có & 4,3 & 19,3 \\
+  200/s & 200 & 200,6 & có & 13,5 & 28,6 \\
+  1000/s & 548 & 432 & không & 43,5 & 66,6 \\
+  \bottomrule
+\end{xltabular}
+
+\textbf{Phân tích.} Tầng speed xử lý kịp toàn bộ tải ở mức 50/s và 200/s. Ở mức 1000/s, bộ sinh tải chỉ phát được khoảng 548 bản tin mỗi giây và tầng speed
+không theo kịp, nên ngưỡng chịu tải trên máy này nằm trong khoảng 200 tới khoảng 550 dòng mỗi giây. Benchmark chi phí từng thành phần của micro-batch và ba tối ưu
+dựa trên đó, nâng ngưỡng bão hoà từ 181 lên 440 bản ghi mỗi giây, được trình bày ở Mục~\ref{sec:contrib-speed}. Tải thật của Tiki trong lượt quét toàn bộ chỉ
+khoảng 14 dòng mỗi giây (1.270 trang mỗi giờ, 40 dòng mỗi trang), thấp hơn năng lực của tầng speed hơn một bậc độ lớn.
+
+\todo{Số đo ở Bảng~\ref{tab:eval-speed-load} được thực hiện trước khi mã được chuyển sang package \texttt{ecomdata}. Cần chạy lại \texttt{bench speed} trên mã hiện tại,
+mỗi mức 3 lần, và cập nhật số liệu.}
+
+% ---------------------------------------------------------------------
+\section{Khả năng mở rộng của tầng batch}\label{sec:eval-batch}
+% ---------------------------------------------------------------------
+\textbf{Mục đích.} Thực nghiệm này đánh giá thời gian xử lý của tầng batch thay đổi thế nào khi lượng dữ liệu đầu vào tăng.
+
+\textbf{Thiết lập.} Ngày 05/10/2026, trên máy thu thập, tầng batch được chạy trên dữ liệu phát lại với ba kích thước Silver là 10.000, 50.000 và 200.000 dòng,
+mỗi kích thước 3 lần. Mọi lượt chạy đều kết thúc ở trạng thái \code{QUALITY_FAILED} như dự kiến, vì lượt thu thập giả không có trong audit nên luật đối soát
+không đạt; thời gian chạy vẫn là số đo hợp lệ.
+
+\textbf{Kết quả.} Bảng~\ref{tab:eval-batch} trình bày thời gian trung vị và khoảng dao động.
+
+\begin{xltabular}{\linewidth}{@{}L{30mm}L{34mm}L{30mm}Y@{}}
+  \caption{Thời gian xử lý của tầng batch theo kích thước dữ liệu đầu vào}\label{tab:eval-batch}\\
+  \toprule
+  \textbf{Số dòng Silver} & \textbf{Thời gian (s)} & \textbf{Dòng Silver/s} & \textbf{Số lần chạy} \\
+  \midrule
+  10.000 & 37,9 (37,8--38,4) & 264 & 3 \\
+  50.000 & 105,8 (105,6--105,9) & 473 & 3 \\
+  200.000 & 374,3 (373,0--374,8) & 534 & 3 \\
+  \bottomrule
+\end{xltabular}
+
+\textbf{Phân tích.} Khi dữ liệu tăng 5 lần, thời gian chỉ tăng 2,8 lần; khi dữ liệu tăng 20 lần, thời gian tăng khoảng 9,9 lần. Nguyên nhân là một phần thời
+gian mang tính cố định, gồm khởi động Spark và đọc metadata của bảng Delta, nên thông lượng tăng theo kích thước dữ liệu. Các điểm đo này chỉ thay đổi kích thước
+dữ liệu trên cùng một máy, nên chưa đủ để kết luận về khả năng mở rộng theo số tài nguyên tính toán.
+
+\todo{Thực nghiệm mở rộng còn thiếu, cần chạy trên PC:
+(1) lưới kích thước dữ liệu (1, 3, 7 ngày Bronze hoặc toàn bộ) $\times$ số core/executor (1, 2, 4), mỗi cấu hình 3 lần, vẽ đồ thị thời gian và speedup;
+(2) baseline: cùng logic giai đoạn \texttt{silver} và một mart viết bằng pandas trên một tiến trình, so thời gian và bộ nhớ ở các kích thước đó.
+Đây là phần cả ba đồ án tham khảo đều thiếu.}
+
+% ---------------------------------------------------------------------
+\section{Tính tất định và khả năng tái lập}\label{sec:eval-determinism}
+% ---------------------------------------------------------------------
+\textbf{Mục đích.} Mục này kiểm tra hai yêu cầu: chạy lại không sinh bản trùng hoặc kết quả khác (NFR-03), và mỗi lượt chạy tái lập được trên đúng phiên
+bản star schema mà lượt chạy đã đọc (NFR-05).
+
+\textbf{Kết quả.} Bốn bằng chứng được thu thập trong lượt chạy toàn luồng và trong bộ kiểm thử. Thứ nhất, khi so một mart phân tích (độ tin cậy khuyến mãi)
+của 7 cặp lượt chạy liên tiếp trên cùng dữ liệu của ngày đã qua, trường hợp xấu nhất vẫn có 99,997\,\% số dòng giữ nguyên kết quả. Thứ hai, số dòng của mart
+bằng đúng số khoá kỳ vọng (253.198 = 253.198), 4 bất biến mức dòng không có vi phạm nào, và tổng theo danh mục khớp với tổng chi tiết. Thứ ba, mọi khoá được sinh bằng
+SHA-256 của các thành phần nghiệp vụ, nên ghi lại, phát lại Kafka hay chạy lại batch đều cho cùng khoá; điều này được kiểm bằng kiểm thử đơn vị cho từng loại
+khoá. Thứ tư, manifest của mỗi lượt chạy ghi phiên bản Delta của từng bảng star mà lượt chạy đã đọc, và các giai đoạn \code{marts}, \code{quality} đọc star
+bằng \code{VERSION AS OF} theo đúng các phiên bản đó.
+
+\textbf{Phân tích.} Các bằng chứng trên cho thấy kết quả ổn định giữa các lượt chạy và có cơ chế tái lập theo phiên bản. Tuy nhiên, chưa có phép kiểm trực
+tiếp chạy lại cùng một lượt rồi so sánh từng bảng.
+
+\todo{Thêm một phép kiểm trực tiếp cho NFR-03/NFR-05: chạy batch hai lần với cùng \texttt{--as-of} trên cùng Bronze (hoặc một lần thường và một lần \texttt{--rebuild}),
+so số dòng và checksum từng mart; và phát lại một đoạn Kafka cho tầng speed, kiểm số document Elasticsearch không đổi.}
+
+% ---------------------------------------------------------------------
+\section{Khả năng chịu lỗi qua diễn tập sự cố}\label{sec:eval-drills}
+% ---------------------------------------------------------------------
+\textbf{Mục đích.} Thực nghiệm này kiểm chứng ma trận lỗi ở Bảng~\ref{tab:failure-matrix} bằng sự cố thật, phục vụ đánh giá NFR-04 và NFR-05.
+
+\textbf{Thiết lập.} Mỗi kịch bản diễn tập gây một sự cố thật trên một stack Docker Compose sạch. Trước mỗi kịch bản, lệnh \code{validate} phải cho kết quả đạt;
+sau kịch bản, hệ thống phải tự khôi phục về trạng thái đó và mọi bất biến của kịch bản phải được thoả mãn. Các diễn tập được chạy ngày 03--04/10/2026, trên
+kiến trúc trước khi mã được chuyển sang package \code{ecomdata} (khi đó lịch batch do một tiến trình lập lịch riêng điều khiển, chưa qua Airflow), và chưa được
+chạy lại trên kiến trúc hiện tại. Bộ diễn tập ban đầu còn một kịch bản D3 (MinIO dừng khi đích ghi Silver đang chạy); kịch bản này đã bị bỏ khỏi mã cùng với
+đích ghi đó nên không được liệt kê.
+
+\textbf{Kết quả.} Bảng~\ref{tab:drills} liệt kê chín kịch bản, thời gian thực hiện và bất biến đã được kiểm.
+
+\begin{xltabular}{\linewidth}{@{}L{9mm}L{40mm}L{14mm}Y@{}}
+  \caption{Kết quả diễn tập sự cố}\label{tab:drills}\\
+  \toprule
+  \textbf{Mã} & \textbf{Sự cố} & \textbf{Thời gian} & \textbf{Bất biến đã kiểm} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Mã} & \textbf{Sự cố} & \textbf{Thời gian} & \textbf{Bất biến đã kiểm} \\ \midrule
+  \endhead
+  D1 & nguồn trả lỗi 429, 500 hoặc hết thời gian chờ & 1m43s & lỗi được phân loại đúng; \code{Retry-After} được tôn trọng; circuit mở đúng ngưỡng 5 lỗi \\
+  D2 & Kafka dừng khi đang thu thập & 4m59s & lượt thu thập ghi \code{PUBLISH_ERROR}, raw vẫn còn trong Bronze; khi Kafka hoạt động lại, lượt chạy batch kế tiếp đối soát đầy đủ \\
+  D4 & Elasticsearch và Redis dừng khi tầng speed đang chạy & 3m12s & micro-batch lỗi rồi được chạy lại thành công; 131 document tương ứng 131 id, không có bản ghi mồ côi \\
+  D5 & dừng đột ngột container speed giữa một micro-batch & 21m01s & đúng micro-batch đó được chạy lại từ checkpoint, không mất thay đổi nào \\
+  D6 & dừng worker đang giữ 6 lease & 1m02s & worker khác chỉ nhận task khi lease hết hạn; không task nào bị chạy song song \\
+  D7 & trình phân tích gặp thay đổi cấu trúc trang & 0m53s & lượt thu thập ghi \code{PARSE_ERROR}, raw vẫn còn trong Bronze; circuit không mở; lệnh reparse không ghi dữ liệu sai \\
+  D8 & cổng chất lượng không đạt & 2m54s & lượt chạy \code{QUALITY_FAILED}, kết quả kiểm tra chất lượng vẫn được lưu, cache và con trỏ phục vụ giữ nguyên; gỡ lỗi rồi chạy tiếp thì lượt chạy thành công \\
+  D9 & lỗi giữa giai đoạn công bố & 2m47s & lượt chạy \code{FAILED} tại \code{publish}, cache giữ nguyên lượt chạy trước \\
+  D10 & hai lượt batch chạy đồng thời & 2m35s & lượt thứ hai kết thúc với \code{ALREADY_RUNNING}; không có ghi chồng \\
+  \bottomrule
+\end{xltabular}
+
+Ngoài các kịch bản trên, quy trình sao lưu và khôi phục được kiểm riêng: khôi phục vào một volume trống, kiểm 1.832/1.832 checksum SHA-256 trước khi ghi,
+khôi phục audit rồi tới cache, và ghi pointer sau cùng.
+
+Trên kiến trúc hiện tại, năm thí nghiệm gây lỗi thủ công được thực hiện trong lượt chạy ngày 31/10/2026 trên dữ liệu thật: dừng đột ngột container speed hoặc
+tiến trình Spark bên trong (E1), dừng Elasticsearch khoảng 94 s (E2), dừng Kafka 90 s khi đang thu thập (E3), dừng đột ngột worker thu thập đang giữ 4 lease (E4)
+và dừng MinIO 91 s (E5). Trong cả năm thí nghiệm không có dữ liệu bị mất; các bản tin gửi lại do E2 và E3 được nhận ra là trùng và không được áp dụng hai lần.
+Thí nghiệm E1 cũng chỉ ra một giới hạn: container bị dừng bằng \code{docker kill} không được Docker tự khởi động lại.
+
+\textbf{Phân tích.} Cả chín kịch bản diễn tập đều đạt: không sự cố nào làm mất dữ liệu gốc, và các lượt chạy lỗi không ảnh hưởng tới dữ liệu đang được phục vụ.
+Kết quả xác nhận nguyên tắc thiết kế coi Bronze là nơi lưu duy nhất của dữ liệu gốc. Sự cố của MinIO mới được kiểm trên kiến trúc hiện tại qua thí nghiệm E5;
+sự cố của PostgreSQL mới được phân tích trong ma trận lỗi, chưa có kịch bản diễn tập riêng.
+
+\todo{Các diễn tập trên được chạy trước khi mã được chuyển sang package \texttt{ecomdata} (cùng kịch bản, harness đã được chuyển vào \texttt{ops/drills.py},
+vẫn điều khiển tiến trình lập lịch batch cũ thay vì Airflow). Cần chạy lại \texttt{mp.ps1 drill all} và \texttt{drill d11} trên mã hiện tại, ghi thời gian khôi phục
+và cập nhật bảng.}
+
+% ---------------------------------------------------------------------
+\section{Đánh giá các mart phân tích}\label{sec:eval-ml}
+% ---------------------------------------------------------------------
+Ngoài hiệu năng, các mart phục vụ phân tích được kiểm tra về tính đúng và độ ổn định, lấy mart độ tin cậy khuyến mãi làm trường hợp đại diện vì đây là
+mart phức tạp nhất (luật trên lịch sử 30 ngày kèm xếp hạng Isolation Forest). Mười hai tiêu chí được định trước khi chạy và đo lúc 04:09 UTC ngày 14/11/2026;
+kết quả đầy đủ ở Bảng~\ref{tab:ml-criteria} (Phụ lục~\ref{app:details}). Mười một tiêu chí đạt: số dòng khớp đúng số khoá kỳ vọng (253.198), không có vi phạm
+bất biến dòng, tổng theo danh mục khớp tổng chi tiết, 99,997\,\% số dòng giữ nguyên kết quả giữa 7 cặp lượt chạy, và hệ số lift giữa luật và Isolation Forest
+đạt 2,17--6,15, cho thấy hai phương pháp độc lập cùng chỉ ra một nhóm khuyến mãi đáng ngờ.
+
+Tiêu chí còn lại, tỉ lệ dòng bị gắn cờ, chưa đạt: luật gắn cờ 34,9--60,6\,\% số dòng có hiển thị giảm giá so với ngưỡng kỳ vọng 1--10\,\%, chủ yếu do lý do
+\code{CLAIM_EXCEEDS_HISTORY} trên dữ liệu mới có 4 ngày lịch sử. Kết quả này có thể do luật quá chặt khi lịch sử còn ngắn hoặc do tỉ lệ khuyến mãi đáng ngờ
+trên thực tế cao như vậy; hai giả thuyết chỉ phân biệt được bằng dữ liệu gán nhãn thủ công.
+
+\todo{Gán nhãn tay một mẫu phân tầng khoảng 200 dòng theo trạng thái \texttt{SUSPECT}/\texttt{QUESTIONABLE}/\texttt{CREDIBLE}
+(khung có sẵn trong \texttt{docs/evidence/fullrun-20261114/nhan-tay.csv}); báo cáo precision của \texttt{SUSPECT} và precision@k của thứ hạng Isolation Forest.}
+
+% ---------------------------------------------------------------------
+\section{Kiểm thử}\label{sec:eval-tests}
+% ---------------------------------------------------------------------
+Bên cạnh các thực nghiệm trên, tính đúng của hệ thống được bảo đảm bằng một bộ kiểm thử tự động gồm 1.308 test, phân bố như trong Bảng~\ref{tab:tests}.
+
+\begin{xltabular}{\linewidth}{@{}L{34mm}C{16mm}Y@{}}
+  \caption{Bộ kiểm thử tự động}\label{tab:tests}\\
+  \toprule
+  \textbf{Nhóm} & \textbf{Số test} & \textbf{Phạm vi} \\
+  \midrule
+  Đơn vị & 1.001 & phần lõi miền nghiệp vụ, luật chất lượng, luật thay đổi, luật khuyến mãi, hàng đợi thu thập, backoff, adapter với đối tượng giả \\
+  Spark & 283 & từng giai đoạn batch trên lake tạm, star schema, SCD2, cổng chất lượng, \code{RESTORE}, query của tầng speed \\
+  Kiến trúc & 16 & luật import giữa các tầng, registry duy nhất, literal tên sàn, điểm vào của package và cấu hình job \\
+  Airflow & 6 & DAG nạp được, tham số, phụ thuộc giữa các task \\
+  Tích hợp, diễn tập & 2 & một trang danh mục Lazada thật qua trình duyệt (cần mạng); harness chạy các kịch bản diễn tập (cần stack đang chạy) \\
+  \midrule
+  \textbf{Tổng} & \textbf{1.308} & \\
+  \bottomrule
+\end{xltabular}
+
+Bộ kiểm thử bao gồm cả ca biên và ca thất bại, không chỉ các ca thành công. Chẳng hạn, một lượt chạy cũ thực hiện sau lượt chạy mới không được làm thay đổi
+Silver hay star schema; lượt chạy không qua cổng chất lượng phải đưa star về phiên bản đã chứng nhận; mất một ack của Kafka phải làm thất bại cả micro-batch;
+micro-batch rỗng không được gửi gì. Quy trình CI chạy \code{ruff}, test đơn vị và test kiến trúc (gồm \code{import-linter}) ở mỗi lần đẩy mã, còn test Spark
+được chia cho bốn runner song song ở mỗi pull request vào nhánh chính; hai nhóm tích hợp và diễn tập không chạy trong CI. Toàn bộ bộ kiểm thử chạy trong khoảng
+45 phút trên máy phát triển.
+
+\todo{Thêm độ phủ mã (\texttt{pytest --cov}) theo package nếu đo được.}
+
+% ---------------------------------------------------------------------
+\section{Khả năng chuyển đổi nền tảng}\label{sec:eval-portability}
+% ---------------------------------------------------------------------
+Yêu cầu NFR-09 đòi hỏi vị trí lưu trữ, định dạng bảng và phiên Spark đổi được bằng cấu hình mà không sửa mã xử lý. Mã hiện tại có ba công tắc tương ứng:
+\code{DATA_LAKE_PROFILE} chọn vị trí lưu trữ (\code{local}, \code{minio}, \code{s3}, \code{r2}, \code{b2}), \code{DATA_LAKE_TABLE_FORMAT} chọn định dạng
+bảng (\code{delta} hoặc \code{parquet}) và \code{SPARK_RUNTIME} chọn giữa phiên Spark do hệ thống tự dựng và phiên do nền tảng cung cấp. Các test đơn vị kiểm
+tra từng công tắc, chẳng hạn profile nào thêm tuỳ chọn S3A, định dạng nào thêm cấu hình Delta, star schema từ chối Parquet và giá trị không hợp lệ bị từ chối.
+Tuy nhiên, mọi thực nghiệm trong chương này chỉ dùng hai profile \code{local} và \code{minio} trên máy cục bộ; hệ thống chưa được chạy trên một nền tảng khác,
+nên NFR-09 được đánh giá là chưa kiểm chứng.
+
+\todo{Nếu có điều kiện: chạy tầng batch với một profile lưu trữ khác (ví dụ \texttt{s3}) trên cùng cửa sổ Bronze và cùng \texttt{--as-of} như một lượt chạy cục bộ,
+so số dòng từng bảng và trạng thái cổng chất lượng; lưu kết quả vào \texttt{docs/evidence/}.}
+
+% ---------------------------------------------------------------------
+\section{Đối chiếu yêu cầu phi chức năng}\label{sec:eval-nfr}
+% ---------------------------------------------------------------------
+Bảng~\ref{tab:nfr-result} đối chiếu từng yêu cầu phi chức năng ở Bảng~\ref{tab:nfr} với kết quả đo trong chương này.
+
+\begin{xltabular}{\linewidth}{@{}L{14mm}Y L{24mm}@{}}
+  \caption{Đối chiếu yêu cầu phi chức năng với kết quả đo}\label{tab:nfr-result}\\
+  \toprule
+  \textbf{Mã} & \textbf{Kết quả} & \textbf{Đánh giá} \\
+  \midrule
+  \endfirsthead
+  \toprule \textbf{Mã} & \textbf{Kết quả} & \textbf{Đánh giá} \\ \midrule
+  \endhead
+  NFR-01 & 10/10 lượt chạy được đưa vào phục vụ trong 9 giờ 16 phút, mỗi giờ một lượt & đạt \\
+  NFR-02 & p95 khoảng 57--62 s sau khi hết tồn đọng; giờ đầu 173,6 s & đạt khi ổn định \\
+  NFR-03 & độ ổn định 99,997\,\%; số dòng khớp số khoá; khoá tất định có kiểm thử & đạt, cần phép kiểm chạy lại trực tiếp \\
+  NFR-04 & D2, D4, D5, D9 (kiến trúc trước refactor) và E1--E5 (kiến trúc hiện tại): không mất dữ liệu gốc khi Kafka, Elasticsearch, Redis, MinIO, tầng speed hoặc giai đoạn công bố lỗi; PostgreSQL mới được phân tích trong ma trận lỗi, chưa có diễn tập riêng & đạt một phần \\
+  NFR-05 & manifest ghi \code{dw_versions}; \code{RESTORE} về star đã chứng nhận được kiểm bằng test Spark; D8 xác nhận dữ liệu đang phục vụ giữ nguyên & đạt \\
+  NFR-06 & giãn cách $\ge$ 2 s; 100\,\% khoảng cách nằm trong 110\,\% chu kỳ; không vượt cơ chế chống bot & đạt \\
+  NFR-07 & 5 dashboard, 19 luật cảnh báo, log tập trung & đạt \\
+  NFR-08 & lượt chạy 9 giờ 16 phút trên một máy; dừng do giới hạn bộ nhớ & đạt, sát giới hạn \\
+  NFR-09 & có công tắc cấu hình cho vị trí lưu trữ, định dạng bảng và phiên Spark, kèm test đơn vị; chỉ chạy trên máy cục bộ & chưa kiểm chứng \\
+  NFR-10 & 16 test kiến trúc và \code{import-linter} trong CI & đạt \\
+  \bottomrule
+\end{xltabular}
+
+% ---------------------------------------------------------------------
+\section{Giới hạn của phép đo}\label{sec:eval-limits}
+% ---------------------------------------------------------------------
+Các kết quả trong chương có bốn giới hạn:
+\begin{itemize}
+  \item Từ giờ thứ tư của lượt chạy toàn luồng, trình thu thập chỉ lấy 25 trang mỗi giờ, nên các lượt chạy batch sau đó chủ yếu xử lý lặp trên cùng dữ liệu.
+  \item Hệ thống chạy trên một máy với mỗi dịch vụ một bản; các con số không ngoại suy được cho cụm nhiều node.
+  \item Các benchmark tầng speed, tầng batch và diễn tập được thực hiện trên trang giả hoặc dữ liệu phát lại, mỗi kịch bản 1--3 lần; khoảng dao động giữa các lần
+        được ghi trong ngoặc.
+  \item Một lượt chạy diễn ra khi bộ nhớ trống chỉ còn 1,7 GB có giai đoạn \code{marts} kéo dài tới 172,8 s; số đo này không được tính là phép đo ổn định.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\section{Kết chương}
+% ---------------------------------------------------------------------
+Các thực nghiệm cho thấy hệ thống đáp ứng vai trò một nền tảng dữ liệu phục vụ quản trị và phân tích trên một máy: tầng batch đưa vào phục vụ đủ 10/10 lượt
+chạy theo giờ, tầng speed giữ độ trễ p95 khoảng 60 s, việc thu thập tuân thủ chính sách lịch sự, chín kịch bản sự cố không làm mất dữ liệu gốc, và các mart
+phân tích ổn định giữa các lượt chạy. Theo Bảng~\ref{tab:nfr-result}, năm trên mười yêu cầu phi chức năng đạt đầy đủ (NFR-01, NFR-05, NFR-06, NFR-07, NFR-10),
+ba yêu cầu đạt kèm điều kiện (NFR-02, NFR-03, NFR-08), một yêu cầu mới đạt một phần (NFR-04) và một yêu cầu chưa được kiểm chứng (NFR-09). Phần còn thiếu là
+thực nghiệm mở rộng theo tài nguyên, baseline một máy, phép kiểm chạy lại trực tiếp, chạy lại bộ diễn tập trên mã hiện tại và chạy thử ngoài máy cục bộ. Chương~\ref{chap:contrib} phân tích các giải pháp kỹ thuật đứng sau những kết quả này.
