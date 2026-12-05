@@ -46,7 +46,7 @@ class Item:
 ITEMS: tuple[Item, ...] = (
     Item(
         "Source feasibility matrix",
-        ("docs/SOURCE_FEASIBILITY.md",),
+        ("docs/archive/SOURCE_FEASIBILITY.md",),
         "repository",
         note="Brief §3/P0-01; the evidence so far is spread over docs/archive/PROGRESS.md §4a",
     ),
@@ -125,7 +125,7 @@ def _latest(folder: Path, pattern: str) -> Path | None:
 
 
 def copy_repository_docs(bundle: Path) -> None:
-    for rel in ("docs/SOURCE_FEASIBILITY.md",):
+    for rel in ("docs/archive/SOURCE_FEASIBILITY.md",):
         if (ROOT / rel).exists():
             (bundle / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, bundle / rel)

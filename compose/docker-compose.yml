@@ -1,6 +1,6 @@
 # ============================================================
 # Big Data Lambda Architecture - Docker Compose
-# E-Commerce Analytics Platform
+# Marketplace price pipeline (Tiki, Lazada): ELT, batch + speed
 # ============================================================
 #
 # `docker compose up -d` starts only the core: Kafka, MinIO, PostgreSQL,
@@ -13,7 +13,8 @@
 #   batch          batch-once, the tool behind `python -m ecomdata.processing.batch run`
 #   orchestration  airflow-init, airflow-api-server, airflow-scheduler,
 #                  airflow-dag-processor: DAGs marketplace_batch,
-#                  marketplace_maintenance, source_discovery
+#                  marketplace_reprocess, marketplace_maintenance,
+#                  source_discovery
 #   legacy-scheduler  batch-scheduler, the pre-Airflow loop (kept, not default)
 #   serve          kibana, superset, kibana-marketplace-setup
 #   ops            ops (run --rm tool), es-projector

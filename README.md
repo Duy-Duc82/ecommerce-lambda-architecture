@@ -15,23 +15,25 @@ Tiki, Lazada (trang công khai, robots.txt, ≥ 2 s/request, một tab trình du
    -> Kafka marketplace.records.v1
         |-- speed: normalizer -> trạng thái theo offer -> change event -> Elasticsearch, Redis
         '-- batch (Airflow @hourly): silver -> dimensions -> facts -> marts -> quality -> publish -> promote
-                                     Silver v2 Parquet   Gold theo run   PostgreSQL cache.*   Superset
+                                     Silver (Delta)   Gold star dw/ + mart theo run (Delta)   PostgreSQL cache.*   Superset
 ```
 
-Sơ đồ đầy đủ, bảng module, pattern và luật phụ thuộc nằm ở [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Quyết định kiến trúc nằm ở [`docs/adr/`](docs/adr/).
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) là nguồn chuẩn duy nhất về kiến trúc (sơ đồ đầy đủ, thuật ngữ, bảng module, pattern, luật phụ thuộc); khi tài liệu khác nói khác thì theo code rồi đến tài liệu này. Quyết định kiến trúc nằm ở [`docs/adr/`](docs/adr/).
 
 ## Mô hình dữ liệu
 
-Gold là một star schema trên Delta Lake (`dw`), cập nhật tăng dần bằng `MERGE` theo cửa sổ ngày và chỉ được công bố sau khi qua cổng chất lượng. Các mart phục vụ dashboard (`cache`) dựng lại từ fact.
+Mọi bảng lake (Silver, star, mart) mặc định là Delta (ADR-0007). Gold là một star schema trong lake (`gold/marketplace/dw/`, không nằm trong PostgreSQL). Silver lấy theo cửa sổ ngày; star hiện được dựng lại từ toàn bộ Silver mỗi run rồi ghi bằng `MERGE` (chưa incremental thật). 12 mart phục vụ dashboard dựng từ star theo từng run và chỉ được công bố vào PostgreSQL (`cache`) sau khi qua cổng chất lượng.
 
 - **Dimension:** `dim_date`, `dim_marketplace`, `dim_seller`, `dim_brand`, `dim_category` (kèm `bridge_category_ancestry`), `dim_product_listing` (SCD2), `dim_listing_flags`.
 - **Fact:** `fact_offer_observation`, `fact_price_snapshot_daily`, `fact_price_change`, `fact_counter_daily`, `fact_category_page_daily`, `fact_crawl_attempt`.
 
-![Star schema](docs/model/marketplace_star_schema.png)
+Sơ đồ star (14 bảng): [`docs/model/star-schema.mmd`](docs/model/star-schema.mmd) (Mermaid), các định dạng khác ở [`docs/model/`](docs/model/).
 
 Chi tiết từng bảng, khoá và luật chất lượng: [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md).
 
-**Bài toán phân tích** (ADR-0009): độ tin cậy của khuyến mãi. Mức giảm mà trang hiển thị được so với lịch sử giá của chính offer (giá tham chiếu = giá thấp nhất 30 ngày trước, trần 50 %); năm luật cho lý do, Isolation Forest chỉ xếp hạng. Kết quả ở hai mart `discount_credibility_daily` và `discount_daily`.
+**Bài toán phân tích chính** (ADR-0010, đang đề xuất): phân tích thị trường theo danh mục và yếu tố bán chạy, trên chuỗi thời gian hằng ngày của giá và bộ đếm công khai. Fact và mart cho bài toán này chưa có.
+
+**Độ tin cậy của khuyến mãi** (ADR-0009) giữ lại thành một phần dashboard: mức giảm mà trang hiển thị được so với lịch sử giá của chính offer (giá tham chiếu = giá thấp nhất 30 ngày trước, trần 50 %); luật cho lý do, Isolation Forest chỉ xếp hạng. Kết quả ở hai mart `discount_credibility_daily` và `discount_daily`.
 
 ## Cấu trúc mã
 
@@ -42,7 +44,7 @@ src/ecomdata/
   infra/           adapter: Spark, Postgres, Kafka, object store, HTTP, trình duyệt
   ingestion/       thu thập: fetcher, extractor và discovery theo site, frontier, Bronze
   processing/      normalize, batch theo stage, speed
-  orchestration/   DAG Airflow (marketplace_batch, marketplace_maintenance, source_discovery)
+  orchestration/   DAG Airflow (marketplace_batch, marketplace_reprocess, marketplace_maintenance, source_discovery)
   serving/         projector Elasticsearch, Kibana, Superset
   ops/             CLI vận hành: smoke, validate, backup, bench, drill, evaluate
 compose/  docker/  env/  scripts/  observability/  services/  tests/
@@ -89,7 +91,7 @@ Chạy ở máy:
 .\.venv\Scripts\lint-imports.exe
 ```
 
-Test Spark trên Windows truyền dữ liệu trong bộ nhớ (không có `winutils`); Parquet và MinIO chỉ chạy được trong Docker. Test `integration` chạm mạng (Lazada thật) và mặc định bị bỏ chọn; drill cần stack chạy (`-m drill`).
+Test Spark trên Windows truyền dữ liệu trong bộ nhớ (không có `winutils`); Delta và MinIO chỉ chạy được trong Docker. Test `integration` chạm mạng (Lazada thật) và mặc định bị bỏ chọn; drill cần stack chạy (`-m drill`).
 
 ## Công nghệ
 
@@ -99,14 +101,13 @@ Kafka 4.2 (KRaft), Spark 4.0 (Python 3.12), MinIO (S3A), PostgreSQL 18, Elastics
 
 | Tài liệu | Nội dung |
 |---|---|
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | thiết kế chi tiết, luật phụ thuộc, cách thêm một nguồn |
-| [`docs/adr/`](docs/adr/) | các quyết định kiến trúc |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | **nguồn chuẩn** về kiến trúc: thuật ngữ, luồng dữ liệu, luật phụ thuộc, cách thêm một nguồn |
+| [`docs/adr/`](docs/adr/) | các quyết định kiến trúc (ADR-0010 về bài toán phân tích đang ở trạng thái đề xuất) |
 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | hợp đồng dữ liệu, bảng, khoá |
 | [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | vận hành: seed, backfill, drill, backup |
-| [`docs/DEMO_RUNBOOK.md`](docs/DEMO_RUNBOOK.md) | chạy và trình diễn stack dài hạn |
 | [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md) | metric, log, dashboard Grafana, cảnh báo |
-| [`docs/DANH_GIA_HE_THONG_20261113.md`](docs/DANH_GIA_HE_THONG_20261113.md) | đánh giá hiện trạng so với yêu cầu và kế hoạch ổn định hoá (13/11) |
+| [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) | kịch bản demo offline |
 | [`docs/evidence/`](docs/evidence/) | bằng chứng chạy thật: refactor (25/10), end-to-end (31/10), toàn luồng (07/11) |
-| [`docs/archive/`](docs/archive/) | kế hoạch, nhật ký và báo cáo của các giai đoạn trước |
+| [`docs/archive/`](docs/archive/) | lịch sử: kế hoạch, nhật ký, báo cáo và tài liệu đã thay thế của các giai đoạn trước |
 
 Shopee không được crawl; hướng hợp lệ duy nhất là Affiliate Open API (ADR-0006).

@@ -2,8 +2,9 @@
 
 Phase 8 plan section 6.1. ``CrawlWorker.run_once`` owns one polling cycle and
 never sleeps; this module owns the loop around it, the wait between cycles,
-graceful shutdown and the one step Phase 3 left out — publishing every parsed
-observation to ``marketplace.observations.v1``.
+graceful shutdown and the one step Phase 3 left out — publishing every
+``listing_row`` record to ``marketplace.records.v1`` once its records file is in
+Bronze.
 
 The loop decides only *when* to work. Every timestamp that reaches an
 observation, an audit row or a crawl run ID still comes from the injected

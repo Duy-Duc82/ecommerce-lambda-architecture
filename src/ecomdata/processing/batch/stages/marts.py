@@ -1,4 +1,4 @@
-"""Stage ``marts``: the star to the ten Gold marts of one run.
+"""Stage ``marts``: the star to the twelve Gold marts of one run.
 
 Reads ``fact_offer_observation`` and its dimensions from ``dw/`` (built by the
 ``dimensions`` and ``facts`` stages) and the crawl audit as it stood at the

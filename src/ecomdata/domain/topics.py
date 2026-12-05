@@ -26,7 +26,8 @@ class TopicSpec:
 # Source records (ELT envelope), published once a page's records file is in Bronze.
 MARKETPLACE_RECORDS = TopicSpec("marketplace.records.v1")
 MARKETPLACE_RECORDS_DLQ = TopicSpec("marketplace.records.v1.dlq")
-# Canonical observations of the pre-ELT path; no producer since the ELT switch.
+# Typed observations, internal to the speed layer: the speed normalizer writes
+# them and the speed stateful query reads them. The crawler does not publish here.
 MARKETPLACE_OBSERVATIONS = TopicSpec("marketplace.observations.v1")
 MARKETPLACE_OBSERVATIONS_DLQ = TopicSpec("marketplace.observations.v1.dlq")
 MARKETPLACE_CHANGES = TopicSpec("marketplace.changes.v1")

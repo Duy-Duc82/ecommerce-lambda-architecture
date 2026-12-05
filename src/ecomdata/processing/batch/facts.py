@@ -140,7 +140,7 @@ def build_fact_offer_observation(keyed: DataFrame) -> DataFrame:
 
 
 def build_fact_price_snapshot_daily(keyed: DataFrame) -> DataFrame:
-    """One offer, one UTC day, one currency; the dimension keys are those of the day's last sighting."""
+    """One offer, one Vietnam business day, one currency; the dimension keys are those of the day's last sighting."""
     return _registry(
         "fact_price_snapshot_daily",
         _organic(keyed)
@@ -217,7 +217,7 @@ def build_fact_price_change(keyed: DataFrame, rules: FactRules) -> DataFrame:
 
 
 def build_fact_counter_daily(keyed: DataFrame, rules: FactRules) -> DataFrame:
-    """One offer, one UTC day, one public counter; the rules are the marts' (section 4.7, additivity)."""
+    """One offer, one Vietnam business day, one public counter; the rules are the marts' (section 4.7, additivity)."""
     sightings = _organic(keyed)
     daily = build_counter_delta_daily(
         build_counter_transitions(
