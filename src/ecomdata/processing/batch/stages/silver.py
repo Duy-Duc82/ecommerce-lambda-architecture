@@ -8,9 +8,10 @@ stage reads Silver, never when Silver is written, so an older run can never
 shrink a day a newer run wrote), runs each source's normaliser
 (``SourceRegistry.normalizer``), and replaces exactly those day partitions of
 every Silver table; a day outside the window is never touched. All tables are
-partitioned by ``source_code`` and ``observed_date``, the date of
-``fetched_at``, which is also the Bronze partition a record was written to (a
-record without a readable ``fetched_at`` keeps that partition's date). It writes:
+partitioned by ``source_code`` and ``observed_date``, the Vietnam business date
+of ``fetched_at`` (Bronze partitions use the UTC date, so a window also reads the
+UTC day before; a record without a readable ``fetched_at`` keeps its Bronze
+partition's date). It writes:
 
 * ``offer_observations_v2``: the valid canonical rows, sponsored ones marked;
 * ``quarantine``: every row that could not be an observation, with its reason

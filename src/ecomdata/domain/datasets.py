@@ -96,7 +96,7 @@ MARTS: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "offer_price_history_daily",
         MART,
-        "one offer, one UTC day, one currency",
+        "one offer, one Vietnam business day, one currency",
         ("marketplace", "offer_id", "observed_date", "currency"),
         _cols("""marketplace offer_id observed_date currency first_observed_at last_observed_at first_price last_price
                  min_price max_price avg_price first_list_price last_list_price observation_count distinct_price_count
@@ -106,7 +106,7 @@ MARTS: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "offer_change_daily",
         MART,
-        "one offer, one UTC day, one currency",
+        "one offer, one Vietnam business day, one currency",
         ("marketplace", "offer_id", "observed_date", "currency"),
         _cols("""marketplace offer_id observed_date currency transition_count price_change_count price_drop_count
                  price_increase_count absolute_price_change_sum signed_price_change_sum max_price_drop max_price_increase
@@ -124,7 +124,7 @@ MARTS: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "category_price_daily",
         MART,
-        "one category path, one UTC day, one currency",
+        "one category path, one Vietnam business day, one currency",
         ("marketplace", "category_path", "observed_date", "currency"),
         _cols("""marketplace category_path observed_date currency observed_offer_count observation_count min_price
                  p25_price median_price p75_price max_price avg_price"""),
@@ -133,7 +133,7 @@ MARTS: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "source_coverage_daily",
         MART,
-        "one marketplace, one UTC day",
+        "one marketplace, one Vietnam business day",
         ("marketplace", "observed_date"),
         _cols("""marketplace observed_date eligible_offer_count observed_offer_count missing_offer_count
                  fresh_offer_count stale_offer_count observation_count parsed_count rejected_count coverage_rate
@@ -153,7 +153,7 @@ MARTS: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "counter_delta_daily",
         MART,
-        "one offer, one UTC day, one public counter",
+        "one offer, one Vietnam business day, one public counter",
         ("marketplace", "offer_id", "observed_date", "counter_name"),
         _cols("""marketplace offer_id observed_date counter_name first_value last_value raw_delta_sum valid_delta_sum
                  valid_transition_count invalid_transition_count elapsed_seconds_valid velocity_proxy_per_hour
@@ -163,7 +163,7 @@ MARTS: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "price_anomaly_daily",
         MART,
-        "one offer, one UTC day, one currency",
+        "one offer, one Vietnam business day, one currency",
         ("marketplace", "offer_id", "observed_date", "currency"),
         _cols("""marketplace offer_id observed_date currency evaluated_price baseline_sample_size baseline_median
                  baseline_mad baseline_p25 baseline_p75 baseline_iqr deviation_amount deviation_percent robust_score
@@ -175,7 +175,7 @@ MARTS: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "discount_credibility_daily",
         MART,
-        "one offer, one UTC day, one currency",
+        "one offer, one Vietnam business day, one currency",
         ("marketplace", "offer_id", "observed_date", "currency"),
         _cols("""marketplace offer_id observed_date currency evaluated_price list_price displayed_discount_percent
                  reference_window_days reference_sample_size reference_min_price reference_median_price
@@ -187,7 +187,7 @@ MARTS: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "discount_daily",
         MART,
-        "one category path, one UTC day, one currency",
+        "one category path, one Vietnam business day, one currency",
         ("marketplace", "category_path", "observed_date", "currency"),
         _cols("""marketplace category_path observed_date currency observed_offer_count discounted_offer_count
                  discounted_offer_ratio p25_discount_percent median_discount_percent p75_discount_percent
@@ -276,7 +276,7 @@ STAR: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "fact_price_snapshot_daily",
         FACT,
-        "one offer, one UTC day, one currency, on which the offer was sighted at least once",
+        "one offer, one Vietnam business day, one currency, on which the offer was sighted at least once",
         ("date_key", "offer_key", "currency"),
         _cols("""date_key offer_key currency listing_key marketplace_key seller_key brand_key category_key
                  listing_flags_key first_observed_at last_observed_at last_observation_id open_price close_price min_price max_price
@@ -296,7 +296,7 @@ STAR: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "fact_counter_daily",
         FACT,
-        "one offer, one UTC day, one public counter",
+        "one offer, one Vietnam business day, one public counter",
         ("date_key", "offer_key", "counter_name"),
         _cols("""date_key offer_key counter_name listing_key marketplace_key first_value last_value raw_delta_sum
                  valid_delta_sum valid_transition_count invalid_transition_count elapsed_seconds_valid
@@ -306,7 +306,7 @@ STAR: tuple[MarketplaceDataset, ...] = (
     MarketplaceDataset(
         "fact_category_page_daily",
         FACT,
-        "one crawled category page, one UTC day, one currency",
+        "one crawled category page, one Vietnam business day, one currency",
         ("date_key", "category_key", "currency"),
         _cols("""date_key category_key currency marketplace_key crawled_page_count listed_product_count
                  observation_count observed_offer_count advertisement_count seller_count brand_count min_price p25_price

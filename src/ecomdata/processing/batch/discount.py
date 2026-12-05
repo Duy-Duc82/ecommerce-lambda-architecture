@@ -1,7 +1,7 @@
 """Discount credibility per offer-day, and the category view of discounts (ADR-0009).
 
 ``build_discount_credibility_daily`` reads ``offer_price_history_daily`` (one
-offer, one UTC day, one currency), like the anomaly mart, so the price it judges
+offer, one Vietnam business day, one currency), like the anomaly mart, so the price it judges
 is the price the price mart shows. For each row it takes the offer's own prior
 history inside a calendar window (the *reference window*), derives:
 
@@ -311,7 +311,7 @@ def build_discount_daily(
     config: DiscountRuleConfig,
     percentile_accuracy: int = 10000,
 ) -> DataFrame:
-    """Build ``discount_daily``: one category path, one UTC day, one currency.
+    """Build ``discount_daily``: one category path, one Vietnam business day, one currency.
 
     Counts the offers sighted that day and how many showed a reduction on
     their **last** sighting of the day (the sighting the credibility mart

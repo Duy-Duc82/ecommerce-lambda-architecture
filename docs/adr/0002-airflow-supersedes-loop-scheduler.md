@@ -20,3 +20,12 @@ Phase 8 quyết định D2: batch chạy bằng một vòng lặp (`processing/b
 - Retry, lịch sử chạy và đồ thị phụ thuộc nằm ở Airflow thay vì trong code vòng lặp.
 - Task chạy trong container riêng nên cần `/var/run/docker.sock`. Trên Docker Desktop, nếu socket không dùng được thì dùng `BashOperator` gọi `docker` CLI (rủi ro K3 của plan); kết quả thử ghi trong `docs/archive/REFACTOR_REPORT.md`.
 - Thêm tài nguyên cho Airflow (API server, scheduler, dag-processor) trên máy 14 GB; stack E2E đặt `--driver-memory 3g` và không chạy speed cùng lúc với batch nếu thiếu RAM (rủi ro K4).
+
+## Bổ sung 2026-12-05
+
+Phần trên giữ nguyên như lúc chấp nhận. Hiện trạng trong code:
+
+- Bốn DAG: thêm `marketplace_reprocess` (chạy tay, tham số `since`, `rebuild`), dựng lại Silver và star trên cửa sổ dài hơn.
+- `marketplace_batch` có 7 task stage: `silver`, `dimensions`, `facts`, `marts`, `quality`, `publish`, `promote` (ADR-0005, ADR-0007).
+- Image Airflow của dự án là `ecommerce/airflow:3.3.2-r3`.
+- Chi tiết điều phối hiện tại: `docs/ARCHITECTURE.md` mục 10.

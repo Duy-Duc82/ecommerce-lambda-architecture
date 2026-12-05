@@ -1,4 +1,4 @@
-"""Pure Spark transformations for the ten marketplace temporal marts."""
+"""Pure Spark transformations for the twelve marketplace temporal marts."""
 
 from __future__ import annotations
 

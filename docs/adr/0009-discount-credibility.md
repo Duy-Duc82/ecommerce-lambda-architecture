@@ -1,7 +1,7 @@
 # ADR-0009: Bài toán phân tích là độ tin cậy của khuyến mãi; luật trước, mô hình chỉ xếp hạng
 
 - **Ngày:** 2026-11-13
-- **Trạng thái:** chấp nhận
+- **Trạng thái:** chấp nhận. Bổ sung 2026-12-05: đã thay vai trò bài toán chính bằng ADR-0010 (đề xuất); hai mart khuyến mãi giữ lại làm một phần dashboard.
 
 ## Bối cảnh
 

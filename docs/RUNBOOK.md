@@ -10,36 +10,33 @@
 
 ## Starting the stack
 
+The collection stack is `mp-refactor` (`env/refactor.env`). Start it through
+`scripts/mp.ps1`, which loads `env/base.env`, `env/ports.<stack>.env` and
+`env/<stack>.env` for that one call:
+
 ```powershell
-copy .env.example .env                       # once; edit host ports if taken
-docker compose up -d                         # core only
-docker compose --profile crawl --profile speed up -d     # crawl needs a seeded frontier
-docker compose --profile orchestration up -d # Airflow runs the batch (ADR-0002)
-docker compose --profile serve up -d         # Kibana, Superset
+.\scripts\mp.ps1 up -EnvFile env/refactor.env -With ops,crawl     # core plus the listed profiles
+.\scripts\mp.ps1 migrate -EnvFile env/refactor.env
+.\scripts\mp.ps1 seed -EnvFile env/refactor.env --source tiki --from-discovery --limit 25 --pages 1 --tier ACTIVE
+.\scripts\mp.ps1 up -EnvFile env/refactor.env -With speed,orchestration,serve
+.\scripts\mp.ps1 dags -EnvFile env/refactor.env unpause            # marketplace_batch, source_discovery
 ```
 
 `docker-compose.yml` at the root only includes `compose/docker-compose.yml`.
 Add `-f compose/docker-compose.observability.yml` for the monitoring layer.
 Observability (Alloy, Prometheus, Loki, Grafana, alerts): docs/OBSERVABILITY.md.
+Profiles and their services: [ARCHITECTURE.md §11](ARCHITECTURE.md#11-triển-khai).
 
-| Profile | Services |
-|---|---|
-| *(none)* | kafka, kafka-init, minio, minio-init, postgres-dw, redis, elasticsearch |
-| `crawl` | crawl-worker (Tiki, HTTP) |
-| `crawl-browser` | crawl-worker-lazada (Lazada, Chromium) |
-| `speed` | speed: normalizer and stateful query over `marketplace.records.v1` (checkpoints in volume `speed_checkpoints`) |
-| `orchestration` | airflow-init, airflow-api-server, airflow-scheduler, airflow-dag-processor |
-| `batch` | `batch-once` for operator commands |
-| `legacy-scheduler` | batch-scheduler, the loop scheduler Airflow replaced |
-| `serve` | kibana, superset, superset-init, kibana-marketplace-setup |
-| `ops` | ops (a `run --rm` tool container; `backup`, `restore`, `validate`), es-projector (a loop service) |
-| `smoke` | stub-source, the offline Tiki stub |
-| `bench`, `demo` | the services those stacks need, listed in `compose/docker-compose.yml` |
+The raw `docker compose` commands further down need the same three env files
+(`--env-file env/base.env --env-file env/ports.refactor.env --env-file
+env/refactor.env`), and container names carry the stack's prefix (`rf-` for
+`mp-refactor`). Without them, Compose targets the default project and ports.
 
-Operator batch run, for example a resume or a backfill:
+Operator batch run with `--resume` (`mp batch` has no resume flag):
 
 ```powershell
-docker compose --profile batch run --rm batch-once `
+docker compose --env-file env/base.env --env-file env/ports.refactor.env --env-file env/refactor.env `
+  -f compose/docker-compose.yml --profile batch run --rm batch-once `
   python3 -m ecomdata.processing.batch run --run-id mp-20261002T0000Z `
   --as-of 2026-10-02T00:00:00Z --all --resume
 ```
@@ -48,8 +45,8 @@ Exit code 75 with `{"status": "ALREADY_RUNNING"}` means another batch holds
 the advisory lock; nothing was started.
 
 `docker-compose.override.yml` is no longer needed: host ports come from the
-`*_HOST_PORT` variables in `.env`. Delete an old override file, or it keeps
-applying its own `!override` ports and images.
+`*_HOST_PORT` variables in `env/ports.<stack>.env`. Delete an old override
+file, or it keeps applying its own `!override` ports and images.
 
 ### Bringing a stack back (the checklist from the run of 2026-11-07)
 
@@ -83,21 +80,23 @@ on the way back (`docs/evidence/run-20261107/NHAT-KY-LOI.md`, items 1-3):
 
 Then `validate` (below) says whether the stack is whole.
 
-## Four stacks on one machine (Phase 9 plan section 5)
+## Five stacks on one machine (Phase 9 plan section 5)
 
-Live collection runs for 30 days and must never stop for a test. Every other
-use of the stack therefore runs in a Compose project of its own, beside it:
+The collection stack must never stop for a test. Every other use therefore
+runs in a Compose project of its own, beside it. Ports per stack:
+[ARCHITECTURE.md §11](ARCHITECTURE.md#11-triển-khai) and `env/ports.<stack>.env`.
 
 | Stack | Env file | Project | Container names | What may run in it |
 |---|---|---|---|---|
-| live | `env/live.env` | `mp-live` | unprefixed (`kafka`, `speed`, ...) | live collection only: `up`, `status`, `validate`, `batch`, `backup` |
+| refactor | `env/refactor.env` | `mp-refactor` | `rf-kafka`, ... | the current collection stack: crawl, speed, Airflow batch, BI |
+| tiki-html | `env/tiki-html.env` | `mp-tikihtml` | `th-kafka`, ... | the full-stack test run of 24/10 (stopped) |
 | bench | `env/bench.env` | `mp-bench` | `bench-kafka`, ... | `smoke`, `drill`, benchmarks |
 | demo | `env/demo.env` | `mp-demo` | `demo-kafka`, ... | the offline demo |
-| *(none)* | `.env` only | the directory name | unprefixed | nothing while `mp-live` is up: its names are taken |
+| live | `env/live.env` | `mp-live` | unprefixed (`kafka`, `speed`, ...), default ports | the old collection stack, stopped since 06/10 |
 
 ```powershell
-.\scripts\mp.ps1 -EnvFile env/live.env status
-.\scripts\mp.ps1 -EnvFile env/live.env validate -Json data/ops/live/validate-2026-10-05.json
+.\scripts\mp.ps1 -EnvFile env/refactor.env status
+.\scripts\mp.ps1 -EnvFile env/refactor.env validate -Json data/ops/validate-refactor.json
 .\scripts\mp.ps1 -EnvFile env/bench.env smoke
 .\scripts\mp.ps1 -EnvFile env/bench.env drill d4
 ```
@@ -106,13 +105,15 @@ use of the stack therefore runs in a Compose project of its own, beside it:
 environment back afterwards. Each isolated file sets its own project name,
 `MP_CONTAINER_PREFIX`, every published port, and the host-side client
 addresses that drills use. Without those addresses, a drill would reach the
-live stack's PostgreSQL on 5433.
+default ports (PostgreSQL on 5433).
 
-**`smoke`, `drill` and `down -Volumes` refuse the live stack, with exit
-code 2.** Two checks decide it: the project this call targets, and the
-`com.docker.compose.project` label of the `kafka` container the call would
-reach. So the checks still hold when `-EnvFile` is forgotten. `ops.drills`
-repeats the label check before the baseline, the drill and its restore.
+**`smoke`, `drill`, `bench`, `demo` and `down -Volumes` refuse the live
+stack, with exit code 2.** Two checks decide it: the project this call
+targets, and the `com.docker.compose.project` label of the `kafka` container
+the call would reach. `ecomdata.ops.drills` repeats the label check before the
+baseline, the drill and its restore. The guard only knows `mp-live`
+(`$LiveProject` in `mp.ps1`); it does not protect `mp-refactor`, so always
+pass `-EnvFile env/bench.env` for these commands.
 Never point an isolated stack at the live site: its stub categories `9001`–`9003`
 do not exist on Tiki.
 
@@ -124,12 +125,12 @@ do not exist on Tiki.
 | `mp -EnvFile env/bench.env bench speed-cost [--cost-sizes 1 10 100 1000 5000 15000] [--cost-batches 8] [--repeat 3]` | bench, rebuilt per run | cost of one speed micro-batch per batch size K, and where it went |
 | `mp -EnvFile env/bench.env bench speed-soak [--soak-rates 200] [--soak-seconds 1800] [--trigger "30 seconds"]` | bench, rebuilt per run | one rate held at one trigger, cut into windows, with a `stable` verdict |
 | `mp -EnvFile env/bench.env bench report` | none, it reads files | Markdown tables to stdout |
-| `mp -EnvFile env/live.env evaluate reliability\|freshness\|storage` | live, read-only | `data/ops/evaluation/<kind>-<stamp>.{json,md}` |
+| `mp -EnvFile env/live.env evaluate reliability\|freshness\|storage` | live, read-only (its universe is `TIKI_CATEGORIES`, set only in `env/live.env`) | `data/ops/evaluation/<kind>-<stamp>.{json,md}` |
 | `mp -EnvFile env/demo.env demo [--auto] [--snapshot] [--skip-faults] [--without-serve]` | demo | the demo, plus `data/ops/demo-backup/latest.json` with `--snapshot` |
 | `mp -EnvFile env/live.env evidence [--skip-tests]` | live, read-only | `data/ops/evidence/<stamp>/` with `INDEX.md` |
-| `python -m ops storage-snapshot` (in the `ops` container) | any | one row per store into `audit.storage_snapshot` |
+| `python -m ecomdata.ops storage-snapshot` (in the `ops` container) | any | one row per store into `audit.storage_snapshot` |
 
-**Every benchmark number is a replayed fixture.** `ops.bench_load` reshapes
+**Every benchmark number is a replayed fixture.** `ecomdata.ops.bench_load` reshapes
 the frozen Tiki fixture into many offers and sends them straight to Kafka.
 Each result file and every row of `bench report` carries
 `dataset: replayed_fixture`, and the report refuses to mix two labels in one
@@ -138,10 +139,13 @@ table. Only `evaluate` measures live data.
 **What "latency" means in the speed audit.** `latency_p50_ms`,
 `latency_p95_ms` and `latency_max_ms` on `audit.marketplace_speed_batch` are
 the batch's completion, with every sink written, minus each applied
-observation's `produced_at`: the instant the crawler sent the observation to
-Kafka, which kafka-python also stamps as the record's CreateTime. The value
-includes the time the record waited for the next trigger. With the 30 s
-trigger, a p50 of 10–25 s is the trigger and not a slow pipeline.
+observation's `produced_at`. For crawled data the speed normalizer sets
+`produced_at = observed_at` (`processing/normalize/common.py`), so the value is
+crawl-to-sink latency, not Kafka-send-to-sink. Only `bench_load`, which sends
+observations straight to `marketplace.observations.v1`, stamps `produced_at`
+with the wall clock at send. The value includes the time the record waited for
+the next trigger. With the 30 s trigger, a p50 of 10–25 s is the trigger and
+not a slow pipeline.
 `audit.marketplace_stream_progress` holds Spark's own per-batch numbers; join
 it to the batch audit on `(query_name, query_id, batch_id)`.
 
@@ -168,19 +172,23 @@ volume is therefore mounted read-only into `ops` and `es-projector`, and
 partitions are sized by allocated blocks. The sparse, preallocated index
 files would otherwise count 20 MiB per partition that the disk does not hold.
 
-**The demo shares memory with the live stack.** A full demo adds Kibana,
-Superset and a second Elasticsearch, about 7–8 GB, to the live stack's ~5 GB.
-On a 16 GB Docker VM that is close to the limit, and an OOM kill can land on
-the *live* Elasticsearch. Check `docker stats` first. When memory is short,
+**The demo shares memory with the collection stack.** A full demo adds Kibana,
+Superset and a second Elasticsearch, about 7–8 GB, to the collection stack's
+~5 GB. On a 16 GB Docker VM that is close to the limit, and an OOM kill can
+land on the collection stack's Elasticsearch. Check `docker stats` first. When memory is short,
 use `--without-serve`.
 
 ## `mp` — one command (plan section 9)
 
+Add `-EnvFile env/<stack>.env` to every call; without it mp.ps1 uses the
+default project and ports.
+
 ```powershell
-.\scripts\mp.ps1 up -With crawl,speed,orchestration  # core plus the listed profiles
+.\scripts\mp.ps1 up -With crawl,speed,orchestration  # core plus the listed profiles (default: crawl,speed,batch)
+.\scripts\mp.ps1 dags [list|pause|unpause]           # Airflow DAG paused flags
 .\scripts\mp.ps1 status                              # containers, then the last run of each component
 .\scripts\mp.ps1 migrate                             # re-apply scripts/init_postgres.sql (idempotent)
-.\scripts\mp.ps1 seed --category 1846 --pages 2      # ecomdata.ingestion.seed
+.\scripts\mp.ps1 seed --source tiki --category laptop-may-vi-tinh-linh-kien/c1846   # ecomdata.ingestion.seed
 .\scripts\mp.ps1 batch -AsOf 2026-10-02T00:00:00Z    # one-shot operator batch
 .\scripts\mp.ps1 validate -Json validate.json        # plan 9.2, exit 1 if any check fails
 .\scripts\mp.ps1 smoke                               # plan 9.1
@@ -188,30 +196,35 @@ use `--without-serve`.
 ```
 
 Docker itself (up, down, the Spark batch) is driven from mp.ps1 on the host.
-Everything that reads or writes the stack runs as `python -m ops ...` in the
-`ops` container. mp.ps1 always passes `-f docker-compose.yml`, so an old
-override file never applies to it.
+Everything that reads or writes the stack runs as `python -m ecomdata.ops ...`
+in the `ops` container. mp.ps1 always passes `-f compose/docker-compose.yml`,
+so an old override file never applies to it.
 
 ### Seeding the frontier
 
 Nothing is crawled until the frontier has tasks.
 
 ```powershell
-.\scripts\mp.ps1 migrate                              # idempotent; safe to re-run
-.\scripts\mp.ps1 seed --category 1846 --pages 2       # real Tiki categories
+.\scripts\mp.ps1 -EnvFile env/refactor.env migrate    # idempotent; safe to re-run
+.\scripts\mp.ps1 -EnvFile env/refactor.env seed --source tiki --category laptop-may-vi-tinh-linh-kien/c1846
 ```
+
+A target is `<slug>/c<id>`. Tiki serves only page 1, so `--pages` stays 1.
+The `source_discovery` DAG also seeds every discovered category into the
+SWEEP tier once a day.
 
 `seed_frontier` is idempotent: seeding the same targets for the same schedule
 enqueues nothing the second time, because `(marketplace_code, resource_type,
 target, scheduled_for)` is unique.
 
-**The smoke seeds its own universe** — categories `9001`–`9003`, which do not
-exist on Tiki — and *parks* them when it ends. Never leave them `READY`: a
-later `mp up` with the real `TIKI_LISTING_URL` would send the crawler at the
-live site looking for them. If a smoke was interrupted, park them by hand:
+**The smoke seeds its own universe** — `stub-a/c9001`, `stub-b/c9002`,
+`stub-c/c9003`, which do not exist on Tiki — and *parks* them when it ends.
+Never leave them `READY`: a later `mp up` against the real Tiki would send the
+crawler at the live site looking for them. If a smoke was interrupted, park
+them by hand (with the stack's env files, see "Starting the stack"):
 
 ```powershell
-docker compose --profile ops run --rm --no-deps ops python -m ops park-smoke
+docker compose -f compose/docker-compose.yml --profile ops run --rm --no-deps ops python -m ecomdata.ops park-smoke
 ```
 
 ### Daily operational check (Brief section 20)
@@ -231,7 +244,7 @@ clock — windows are anchored on the newest crawl attempt, the pointer's
 |---|---|
 | is the raw evidence still there | `bronze_present` — every recent attempt's `raw_uri` resolves |
 | does Bronze/records agree with what the crawler says it parsed | `records_reconcile_with_audit` — per crawl run, stored rows against `parsed_count` |
-| is anything valid being quarantined | `dlq_only_bad_records` — only `DECODE` and `CONTRACT_VALIDATION` |
+| is anything valid being sent to the DLQ | `dlq_only_bad_records` — only `DECODE` and `CONTRACT_VALIDATION` (the speed path writes the DLQs) |
 | did the last batch end cleanly | `batch_latest_terminal` |
 | is the quality evidence complete | `quality_results_complete` — one row per rule |
 | is the serving version coherent | `pointer_matches_cache`, `pointer_gold_exists` |
@@ -242,15 +255,19 @@ not in the logs.
 
 ### Backfill
 
-The scheduler never backfills. It skips a `SUCCEEDED` window, starts an absent
-one, resumes any other status, and never passes `--allow-backfill` — so an old
-window is always a deliberate operator action:
+Nothing backfills on its own. The `marketplace_batch` DAG runs with
+`catchup=False`, so Airflow does not create runs for missed hours, and its
+`allow_backfill` param defaults to false. The `promote` stage refuses an
+`as_of` older than the current pointer unless `--allow-backfill` is given. (The
+old `batch-scheduler` loop, profile `legacy-scheduler`, also skips a
+`PROMOTED` window and never passes the flag.) An old window is therefore always
+a deliberate operator action:
 
 ```powershell
 .\scripts\mp.ps1 batch -AsOf 2026-09-28T00:00:00Z -AllowBackfill
 ```
 
-Without `-AllowBackfill`, promoting a manifest older than the live pointer is
+Without `-AllowBackfill`, promoting a manifest older than the current pointer is
 refused with `BACKFILL_REFUSED`: the run still writes its Gold and its
 manifest, it simply does not become the serving version. That is usually what
 you want — a backfill is for filling a hole in history, not for rolling the
@@ -283,12 +300,12 @@ configuration at import, so this fails at startup rather than silently.
 `mp smoke` never contacts Tiki. It starts `stub-source` and points the crawler
 at it. Then it:
 
-1. seeds its own universe: categories `9001`–`9003` × 2 pages, ACTIVE tier,
+1. seeds its own universe: the three stub targets, page 1 only, ACTIVE tier,
    recrawled every minute;
-2. waits until every smoke target has been crawled successfully twice, Silver
-   holds exactly what those attempts parsed, and a speed micro-batch has
-   emitted changes;
-3. stops the crawler and waits for Silver lag 0;
+2. waits until every smoke target has been crawled successfully twice,
+   Bronze/records holds one record for every row those attempts parsed, and a
+   speed micro-batch has emitted changes;
+3. stops the crawler and waits until no crawl task is still leased;
 4. runs one batch with `as_of` at the first minute boundary one settle delay
    (60 s in the smoke) after the last crawl run finished;
 5. runs `validate`, whose report lands in `data/ops/smoke-validate.json`.
@@ -297,15 +314,12 @@ However it ends, the smoke stops the crawler, parks its tasks (`DISABLED`, so a
 later `mp up` against the real Tiki never crawls the made-up categories) and
 restores the environment variables it set. The next smoke re-enables them.
 
-The plan asks for a **fresh stack**. To get one without touching the
-development data, run the smoke in its own Compose project and remove that
-project afterwards:
+The plan asks for a **fresh stack**. Run the smoke in the bench stack, which
+has its own project, ports and volumes, and remove its volumes afterwards:
 
 ```powershell
-docker compose -f docker-compose.yml --profile "*" down        # keeps the dev volumes
-$env:COMPOSE_PROJECT_NAME = "mp-smoke"; .\scripts\mp.ps1 smoke
-docker compose -f docker-compose.yml --profile "*" down --volumes; Remove-Item Env:COMPOSE_PROJECT_NAME
-docker compose -f docker-compose.yml up -d                      # the dev stack again
+.\scripts\mp.ps1 -EnvFile env/bench.env smoke
+.\scripts\mp.ps1 -EnvFile env/bench.env down -Volumes
 ```
 
 On a stack that also holds host-run crawls with a `local` lake,
@@ -319,22 +333,24 @@ does while faulted, removes the fault and checks the system came back. It runs
 on the host, not in the `ops` container, because it drives Docker:
 
 ```powershell
-$env:COMPOSE_PROJECT_NAME = "mp-smoke"
-.\scripts\mp.ps1 smoke            # a drill starts from a passing validate
-.\scripts\mp.ps1 drill d1         # then d2 ... d11, one at a time
-.\scripts\mp.ps1 drill all        # or all eleven in order
+.\scripts\mp.ps1 -EnvFile env/bench.env smoke       # a drill starts from a passing validate
+.\scripts\mp.ps1 -EnvFile env/bench.env drill d1    # then d2, d4 ... d11, one at a time
+.\scripts\mp.ps1 -EnvFile env/bench.env drill all   # or all ten in order
 ```
 
-`mp drill` runs `.venv\Scripts\python.exe -m ops.drills` with
-`DATA_LAKE_PROFILE=minio`, so the host `.env` must publish the stack's ports.
-Each drill writes `data/ops/drills/<name>.json`: every step with its
-timestamp, the observations, and `passed`.
+`mp drill` runs `.venv\Scripts\python.exe -m ecomdata.ops.drills` with
+`DATA_LAKE_PROFILE=minio`; the host-side ports come from
+`env/ports.<stack>.env` through `-EnvFile`. Each drill writes
+`data/ops/drills/<name>.json`: every step with its timestamp, the
+observations, and `passed`.
+
+There is no D3 any more: it stopped MinIO under the Silver sink, which was
+removed with ADR-0001.
 
 | Drill | Inject | Recovery |
 |---|---|---|
 | D1 | stub mode `429`, `500`, `timeout` | stub mode `ok` |
 | D2 | `compose stop kafka` mid-crawl | `compose up -d kafka` |
-| D3 | `compose stop minio` under the Silver sink | `compose up -d minio` |
 | D4 | `compose stop elasticsearch`, then `redis` | `compose up -d <service>` |
 | D5 | SIGKILL the speed container inside a micro-batch; then delete this project's `speed_checkpoints` volume | the restart policy brings `speed` back; the second variant replays from `earliest` |
 | D6 | SIGKILL crawl-worker A while it holds leases | start worker B under a second `CRAWL_SERVICE_WORKER_ID` |
@@ -391,8 +407,8 @@ Rules the drill code keeps, and so must anyone adding one:
   `restart: unless-stopped` and Docker would otherwise bring A straight back.
 
 **When a drill fails.** However it ends, `run()` restores the stack: it starts
-every service it stopped, puts the stub back in `ok`, parks the smoke tasks,
-waits for the Silver sink to catch up and then waits for `validate` to pass.
+every service it stopped, puts the stub back in `ok`, stops the crawler,
+waits until no crawl task is leased and then waits for `validate` to pass.
 A drill is only recorded as passed if that restore also passed, so `drill all`
 cannot cascade. If the restore itself fails, the record says
 `restore_failed` and the stack needs a look before the next drill:
@@ -400,7 +416,7 @@ cannot cascade. If the restore itself fails, the record says
 ```powershell
 .\scripts\mp.ps1 status
 .\scripts\mp.ps1 validate -Json validate.json   # which check is red
-docker compose -f docker-compose.yml --profile "*" up -d
+docker compose -f compose/docker-compose.yml --profile "*" up -d   # with the stack's env files
 ```
 
 A drill that reveals a production bug gets a failing unit test and a fix, in
@@ -434,20 +450,20 @@ idempotent, so re-running it is the fix for most Kibana problems:
 docker compose --profile serve up -d kibana
 docker compose --profile serve run --rm --no-deps kibana-marketplace-setup
 # on the host instead of in a container:
-$env:LOCAL = "true"; python -m display.kibana.setup_marketplace_kibana
+$env:LOCAL = "true"; python -m ecomdata.serving.kibana.setup_marketplace_kibana
 ```
 
 It installs six composable index templates, creates the four projector
 indices if they are absent (a Lens panel over a missing index is an error,
 not an empty chart), deletes the Phase 5 dashboard shell, and imports
-`display/kibana/saved_objects/marketplace_dashboards.ndjson` with
+`src/ecomdata/serving/kibana/saved_objects/marketplace_dashboards.ndjson` with
 `overwrite=true`.
 
 That `.ndjson` is **generated**, not hand-edited. Change
-`display/kibana/marketplace_dashboards.py` and regenerate:
+`src/ecomdata/serving/kibana/marketplace_dashboards.py` and regenerate:
 
 ```powershell
-python -m display.kibana.marketplace_dashboards
+python -m ecomdata.serving.kibana.marketplace_dashboards
 ```
 
 `tests/unit/serving/test_kibana_marketplace.py` fails if the committed file and the
@@ -458,9 +474,9 @@ builder disagree.
 ```powershell
 docker compose --profile ops up -d es-projector     # the loop service
 docker compose --profile ops run --rm --no-deps es-projector `
-  python -m ops.es_projector --once                 # one pass, then exit
+  python -m ecomdata.serving.es_projector --once             # one pass, then exit
 docker compose --profile ops run --rm --no-deps es-projector `
-  python -m ops.es_projector --once --rebuild       # re-index everything
+  python -m ecomdata.serving.es_projector --once --rebuild   # re-index everything
 ```
 
 | Index | Source | `_id` |
@@ -468,7 +484,7 @@ docker compose --profile ops run --rm --no-deps es-projector `
 | `marketplace-source-health-v1` | `audit.crawl_source_state` + Redis `rt:source:<mkt>:last_observation` | `marketplace_code` |
 | `marketplace-crawl-attempts-v1` | `audit.crawl_request_attempt` joined to the frontier | `attempt_id` |
 | `marketplace-speed-batches-v1` | `audit.marketplace_speed_batch` | `query_name:query_id:batch_id` |
-| `marketplace-dlq-v1` | the Kafka DLQ topic, group `marketplace-dlq-projector-v1` | `dlq_id` |
+| `marketplace-dlq-v1` | the Kafka topic `marketplace.observations.v1.dlq`, group `marketplace-dlq-projector-v1` | `dlq_id` |
 
 Every pass re-reads the last `MARKETPLACE_OPS_PROJECT_OVERLAP_SECONDS`
 (900 by default) of settled rows. A row updated after it was first projected,
@@ -515,7 +531,7 @@ were empty. Recreating them is a deliberate, one-off replay:
 docker compose --profile speed stop speed
 docker exec elasticsearch curl -s -X DELETE `
   'http://localhost:9200/marketplace-changes-v1,marketplace-offers-current-v1'
-# .env: MARKETPLACE_STREAM_CHECKPOINT_VERSION=v2  (any new value)
+# env/<stack>.env: MARKETPLACE_STREAM_CHECKPOINT_VERSION=v2  (any new value)
 docker compose --profile speed up -d speed
 ```
 
@@ -553,10 +569,10 @@ documents, not more and not fewer — with `change_type` and `availability` as
 | Store | In the backup | Why |
 |---|---|---|
 | Bronze, all of it | yes | raw truth; nothing can recreate it |
-| Silver, all of it | yes | recreatable only by replaying a Kafka topic whose retention does not keep it |
+| Silver, all of it | yes | rebuildable from Bronze/records by the `silver` stage (`marketplace_reprocess` with `rebuild`, i.e. `--rebuild`), but copying it is faster |
 | `current.json` and the Gold manifests | yes | the single definition of the serving version |
 | the Gold run `current.json` names | yes | a pointer that does not resolve after a restore is not a pointer |
-| other Gold runs | no | rebuildable from Silver |
+| other Gold runs, the star (`gold/marketplace/dw/`) | no | rebuildable from Silver |
 | PostgreSQL `audit` and `cache` | yes, `pg_dump -Fc` per schema | run history, quality evidence, crawl audit, frontier |
 | Kafka, Elasticsearch, Redis, speed checkpoints | **no** | derived or transient; they refill from new crawls |
 | adapter versions and fixtures | already in git | Brief section 20 |
@@ -566,8 +582,8 @@ documents, not more and not fewer — with `change_type` and `availability` as
 ```powershell
 .\scripts\mp.ps1 backup
 # or, inside the ops container:
-docker compose --profile ops run --rm --no-deps ops python -m ops backup
-docker compose --profile ops run --rm --no-deps ops python -m ops backups   # list
+docker compose --profile ops run --rm --no-deps ops python -m ecomdata.ops backup
+docker compose --profile ops run --rm --no-deps ops python -m ecomdata.ops backups   # list
 ```
 
 It lands in `data/ops/backups/bk-<UTC timestamp>/`, which both Compose
@@ -623,12 +639,12 @@ What it does, in this order:
    observations made after the pointer's window, yet a row observed inside it
    that landed late in Silver legitimately changes a rebuild (`PHASE_7`
    section 13). An exact-count check would fail on correct data;
-7. runs `ops validate --restored`.
+7. runs `python -m ecomdata.ops validate --restored`.
 
 Then remove it:
 
 ```powershell
-docker compose -f docker-compose.yml -p mp-restore --profile * down --volumes
+docker compose -f compose/docker-compose.yml -p mp-restore --profile * down --volumes
 ```
 
 ### Why `validate --restored` exists
@@ -641,7 +657,7 @@ two:
 | `es_changes_unique` | Elasticsearch is not backed up; nothing has streamed yet |
 | `redis_offer_state_present` | Redis is not backed up, same reason |
 
-`--restored` tolerates exactly those (`ops/backup.RESTORED_STACK_EXPECTED_EMPTY`) and fails on a third. Plain `validate`
+`--restored` tolerates exactly those (`ecomdata.ops.backup.RESTORED_STACK_EXPECTED_EMPTY`) and fails on a third. Plain `validate`
 on a restored stack reports `passed: false`, correctly — the stack really is
 missing its derived stores until it crawls again.
 

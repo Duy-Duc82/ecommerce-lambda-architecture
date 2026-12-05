@@ -1,10 +1,12 @@
 # Data model
 
-The platform answers three questions about **public marketplace listings**:
+Canonical architecture: docs/ARCHITECTURE.md; this file details contracts, tables and keys.
+
+The platform answers three questions about **public marketplace offers**:
 
 1. How does an offer's advertised price move over time?
 2. How complete and how fresh is each source's coverage?
-3. When something changes on a listing, how quickly can we see it?
+3. When something changes on an offer, how quickly can we see it?
 
 It observes only what a marketplace shows a visitor: a title, a price, an
 availability word, a rating, and counters the site displays. There are no
@@ -15,26 +17,69 @@ orders, no payments, no carts, no users, and the model never invents them.
 > keeps the raw delta *and* the validity verdict side by side, and never
 > calls the result demand.
 
+Terms follow [ARCHITECTURE.md §1](ARCHITECTURE.md#1-thuật-ngữ-chuẩn): a
+*record* is one untyped source row, an *observation* is one typed sighting of
+one *offer*, a *change* is a speed event, the *star* is the `dw/` tables and a
+*mart* is a run-scoped serving table. The star sections below say *sighting*;
+it means the same as observation. Every "day" is the **business day**, the
+calendar date in Vietnam (Asia/Ho_Chi_Minh); timestamps are stored in UTC.
+
 Section 4 is the Gold model: a star schema (dimensions and facts) and the
 serving marts built from it.
 
-## 1. The three frozen contracts
+## 1. Contracts and topics
 
-Owned by `config/marketplace_schema.py`, serialised and validated field for
-field by `config/marketplace_wire.py`. A wire record carrying an unexpected
-field is refused, so a contract cannot drift without a schema version bump.
+The pipeline is ELT (ADR-0001): the crawler stores the source's rows untyped,
+and the shared per-source normalisers (`ecomdata.processing.normalize`) type
+them later, in the batch `silver` stage and in the speed layer. The contracts
+are owned by `ecomdata.domain`: `records.py`, `observations.py`, `dlq.py`,
+`crawl_audit.py`; topic names are in `domain/topics.py`. A wire record with a
+missing or unexpected field is refused, so a contract cannot drift without a
+schema version bump.
 
-### 1.1 Observation — `marketplace.observations.v1`
+```
+crawler ─► Bronze/raw, Bronze/records, Bronze/crawl_audit ─► marketplace.records.v1
+speed:  marketplace.records.v1 ─normalizer─► marketplace.observations.v1 ─stateful─► marketplace.changes.v1
+batch:  Bronze/records ─silver stage─► Silver ─► star ─► marts        (the batch never reads Kafka)
+```
 
-One row per *sighting* of one offer. The envelope carries the routing and the
-crawl lineage; the payload carries the offer and the observation.
+The topic table (producer and consumer of each topic) is in
+[ARCHITECTURE.md §4](ARCHITECTURE.md#4-hợp-đồng-dữ-liệu-và-topic-kafka).
+
+### 1.1 Record — `marketplace-record.v1`
+
+One listing row, or the page context around the rows, exactly as the source
+sent it. The envelope has 18 fixed fields:
 
 | Group | Fields |
 |---|---|
-| envelope | `event_id`, `schema_version`, `event_type`, `occurred_at`, `produced_at`, `marketplace`, `partition_key`, `crawl_run_id`, `raw_uri`, `payload` |
+| identity | `schema_version`, `record_id`, `record_kind` (`listing_row` or `page_context`), `record_index` |
+| source | `source_code`, `marketplace_id`, `adapter_version`, `extractor_version` |
+| lineage | `raw_artifact_id`, `raw_uri`, `body_sha256`, `crawl_run_id` |
+| request | `request_target`, `request_page`, `fetched_at`, `http_status` |
+| content | `payload` (the source JSON object, untyped), `dropped_fields` (names of the PII keys removed from it) |
+
+`record_id = deterministic_id("rec", raw_artifact_id, record_kind, record_index)`,
+so re-extracting the same artifact gives the same ids. Every record is written to
+Bronze/records first; only `listing_row` records are then published to
+`marketplace.records.v1`, keyed `<source_code>|<request_target>`. Page context
+stays in Bronze and reaches Silver's `page_context` table.
+
+### 1.2 Observation — `marketplace-observation.v1`
+
+One row per *sighting* of one offer. The batch writes these columns to Silver
+`offer_observations_v2`; the speed normaliser publishes the same contract, for
+organic rows only, to `marketplace.observations.v1`, a topic internal to the
+speed layer (it is both producer and consumer). The envelope carries the
+routing and the crawl lineage; the payload carries the offer and the
+observation.
+
+| Group | Fields |
+|---|---|
+| envelope | `event_id`, `schema_version`, `event_type` (`OFFER_OBSERVED`), `occurred_at`, `produced_at`, `marketplace`, `partition_key`, `crawl_run_id`, `raw_uri`, `payload` |
 | `payload.offer` | `offer_id`, `marketplace_id`, `platform_listing_id`, `seller_id`, `product_title`, `brand`, `category_path`, `source_url`, `currency`, `first_seen_at`, `last_seen_at`, `active_status` |
 | `payload.observation` | `observation_id`, `offer_id`, `observed_at`, `fetched_at`, `current_price`, `list_price`, `shipping_price`, `discount_amount`, `discount_percent`, `rating_value`, `rating_scale`, `rating_count`, `review_count`, `sold_count`, `availability`, `promotion`, `ranking_position` |
-| raw lineage (on the observation) | `raw_uri`, `raw_sha256`, `adapter_version`, `crawl_run_id` |
+| raw lineage (on the observation) | `raw_uri`, `raw_sha256` (the record's `body_sha256`), `adapter_version`, `crawl_run_id` |
 
 The envelope is not free to disagree with its payload. Construction refuses a
 record whose `event_id` is not the observation's `observation_id`, whose
@@ -42,18 +87,23 @@ record whose `event_id` is not the observation's `observation_id`, whose
 differ from the observation's — so there is exactly one answer to "when was
 this seen" and "where is the body".
 
-**Identity.** `observation_id` is derived from the marketplace, the platform
-listing id, `observed_at` and the raw hash; `offer_id` from the marketplace
-and the platform listing id. Both are deterministic, which is what makes the
-whole pipeline replayable: re-ingesting the same record overwrites itself.
+**Time.** Under ELT, `observed_at` is the record's `fetched_at`, and
+`occurred_at` and `produced_at` both equal `observed_at`
+(`processing/normalize/common.py`).
 
-Kafka key: `(marketplace, platform_listing_id)`, so every observation of one
-listing lands on one partition and keeps its order.
+**Identity.** `observation_id` is derived from the source, the platform
+listing id, `observed_at` and the raw hash (a sponsored row adds its position
+on the page); `offer_id` from the source and the platform listing id. Both are
+deterministic, which is what makes the whole pipeline replayable: rebuilding
+from the same Bronze gives the same ids.
 
-### 1.2 Change — `marketplace.changes.v1`
+Kafka key: `partition_key` = `<source_code>:<platform_listing_id>`, so every
+observation of one offer lands on one partition and keeps its order.
 
-Emitted by the speed layer when consecutive observations of one offer differ.
-Exactly **seven** types, frozen (Brief section 10):
+### 1.3 Change — `marketplace-change.v1`
+
+Emitted by the speed layer to `marketplace.changes.v1` when consecutive
+observations of one offer differ. Exactly **seven** types, frozen:
 
 `NEW_OFFER`, `PRICE_CHANGED`, `LARGE_PRICE_DROP`, `RATING_CHANGED`,
 `COUNTER_CHANGED`, `AVAILABILITY_CHANGED`, `OFFER_STALE`.
@@ -75,60 +125,85 @@ Kafka key: the offer id.
 `MARKETPLACE_STALE_AFTER_SECONDS`. It does **not** mean the offer ended; it
 means the crawler has not looked, or has not succeeded.
 
-### 1.3 DLQ — `marketplace.observations.v1.dlq`
+### 1.4 Dead-letter topics (written by the speed layer)
 
-A record the Silver sink could not accept, with the evidence to diagnose it.
+**`marketplace.records.v1.dlq`.** Every record the speed normaliser rejects:
+key `record_id`, value `{"reason": ..., "record": ...}`. The reason is the
+normaliser's quarantine reason (the same as in Silver `quarantine`),
+`unsupported_envelope` or `unknown_source`. No service reads it yet.
+
+**`marketplace.observations.v1.dlq`** (`marketplace-observation-dlq.v1`). An
+observation the stateful query found INVALID, with the evidence to diagnose it.
+`es-projector` copies it to the `marketplace-dlq-v1` index.
 
 | Field | Notes |
 |---|---|
 | `dlq_id` | derived from topic, partition, offset and stage |
-| `schema_version`, `failed_at` | the contract version, and when the sink refused it |
-| `stage` | `DECODE` or `CONTRACT_VALIDATION` — those two, and nothing else |
+| `schema_version`, `failed_at` | the contract version, and when the speed layer refused it |
+| `stage` | `DECODE` or `CONTRACT_VALIDATION` (the speed layer writes `CONTRACT_VALIDATION`) |
 | `source_topic`, `source_partition`, `source_offset`, `source_key` | where it came from |
 | `marketplace`, `crawl_run_id`, `raw_artifact_id`, `raw_uri` | whatever could be salvaged |
 | `error_type`, `error_message` | truncated to 2000 characters |
 | `payload_text` | the record as received, capped at 1 MiB |
 
-**A valid observation can never arrive here.** A write that failed is a
-storage problem and is retried at the same offset; only a record that could
-not be decoded or failed its contract is quarantined.
+The batch has no DLQ: a row the `silver` stage cannot turn into an observation
+goes to Silver `quarantine` with its reason, so no record is lost between
+Bronze and Silver.
 
-## 2. Medallion zones (MinIO — the authoritative warehouse)
+### 1.5 Crawl audit — `marketplace-crawl-audit.v1`
 
-| Zone | Path | Write policy |
+One gzip JSON-lines object per crawl run in Bronze/crawl_audit: one `run` line
+and one `attempt` line per HTTP attempt. An attempt line carries its own
+marketplace code, target and resource type, so the batch reads it without the
+frontier. This lake copy is the copy of record and the one the batch reads; the
+PostgreSQL `audit.crawl_*` tables (5.1) are the operational copy (ADR-0008).
+
+## 2. Lake zones (MinIO over S3A)
+
+Full paths are in [ARCHITECTURE.md §5](ARCHITECTURE.md#5-lake-minio-qua-s3a).
+The default table format is Delta (`DATA_LAKE_TABLE_FORMAT`, ADR-0007).
+
+| Zone | What | Write policy |
 |---|---|---|
-| Bronze | `bronze/marketplace/raw/marketplace=<m>/observed_date=<d>/hour=<h>/crawl_run_id=<r>/raw_artifact_id=<a>/{body.bin,metadata.json}` | append-only; never rewritten |
-| Silver | `silver/marketplace/offer_observations/marketplace=<m>/observed_date=<d>/observation_id=<o>.json` | one object per observation, idempotent by path |
-| Silver quarantine | `silver/quarantine/offer_observations/observed_date=<d>/source_topic=<t>/partition=<p>/offset=<n>.json` | append-only |
-| Silver, compacted (Phase 10) | `silver/marketplace/offer_observations_delta/observed_date=<d>/hour=<h>/` | Delta; rebuilt from the JSON objects, which stay the original |
-| Gold star (Phase 10) | `gold/marketplace/dw/<table>/` | Delta; `MERGE` on the primary key, every version kept |
-| Gold run | `gold/marketplace/runs/run_id=<run>/<dataset>/...` | one directory per run; never overwritten |
+| Bronze/raw | `marketplace/raw/marketplace=<code>/observed_date=<UTC d>/hour=<h>/crawl_run_id=<r>/raw_artifact_id=<a>/{part-<n>.bin.gz, metadata.json}`; v1 `body.bin` is still readable | append-only; never rewritten |
+| Bronze/records | `marketplace/records/source=<code>/observed_date=<UTC d>/hour=<h>/raw_artifact_id=<a>.jsonl.gz`, the records of one raw artifact | written and acknowledged **before** Kafka publication; re-extracting an artifact rewrites the same file with the same bytes |
+| Bronze/crawl_audit | `marketplace/crawl_audit/observed_date=<d>/hour=<h>/crawl_run_id=<r>.jsonl.gz` | one object per crawl run, written when the run ends |
+| Silver | `offer_observations_v2`, `<source>_listing_wide`, `page_context`, `quarantine`, all partitioned by `source_code`, `observed_date` (the Vietnam date of `fetched_at`); run summaries under `_runs/run_id=<run>/` | Delta; the `silver` stage replaces whole day partitions from Bronze/records (4.10) |
+| Gold star | `gold/marketplace/dw/<table>/` | Delta; `MERGE` on the registry key, every version kept |
+| Gold run | `gold/marketplace/runs/run_id=<run>/<mart>/` | one directory per run; never overwritten |
 | Gold manifest | `gold/marketplace/manifests/run_id=<run>/manifest.json` | one per run, refused runs included |
 | Gold pointer | `gold/marketplace/current.json` | replaced whole, by promotion only |
 
-Every raw body has a metadata sidecar carrying `body_sha256`.
-`crawler/reparse.py` verifies that checksum **before** parsing: a corrupted
-artifact is never handed to a parser, because parsing it would launder
-corruption into Silver-shaped output that looks canonical.
+Bronze paths use the UTC date, so the `silver` stage also reads the UTC day
+before each Vietnam day it builds.
 
-The Silver object path is a pure function of the observation, so a
-re-delivered Kafka record rewrites the same object with the same bytes. That
-is what makes "commit the offset only after the write" safe.
+Every raw artifact's `metadata.json` lists its parts with a sha256 each, and the
+artifact's `body_sha256` covers the whole parts list.
+`ecomdata.ingestion.reparse` verifies those checksums **before** re-extracting:
+a corrupted artifact is never handed to an extractor, because that would
+launder corruption into output that looks canonical. Reparse is read-only; it
+compares the result with Bronze/records and reports any difference.
+
+**Silver is rebuilt from Bronze, not from Kafka.** Any day can be re-derived
+with `--silver-since` or `--rebuild`. A Bronze line written twice (same
+`record_id`) is dropped, so the stage is idempotent.
 
 ## 3. The Gold manifest and the serving pointer
 
 ```json
 {
-  "manifest_schema_version": "marketplace-gold-manifest.v1",
+  "manifest_schema_version": "marketplace-gold-manifest.v2",
   "run_id": "mp-20261003T1617Z",
   "as_of": "2026-10-03T16:17:00+00:00",
-  "silver_uri": "s3a://ecommerce-silver/marketplace/offer_observations",
+  "created_at": "2026-10-03T16:17:00+00:00",
+  "silver_uri": "s3a://ecommerce-silver/marketplace",
   "gold_run_uri": "s3a://ecommerce-gold/marketplace/runs/run_id=mp-20261003T1617Z",
-  "rule_versions": {"quality": "quality-rules.v2", "...": "..."},
+  "rule_versions": {"quality": "quality-rules.v3", "...": "..."},
   "datasets": [{"dataset_name": "offer_current", "uri": "...", "row_count": 12,
-                "partition_columns": ["marketplace", "observed_date"]}],
+                "partition_columns": []}],
   "quality": {"status": "PASS", "mandatory_failure_count": 0},
-  "previous_run_id": "mp-20261002T0000Z"
+  "previous_run_id": "mp-20261002T0000Z",
+  "dw_versions": {"fact_offer_observation": 41, "...": "..."}
 }
 ```
 
@@ -140,22 +215,25 @@ replay can be checked by comparing files. Wall-clock times live in
 `current.json` is byte-identical to the run manifest it promoted. One write
 replaces the whole document, so a reader never observes a torn pointer.
 
-**Manifest v2 (Phase 10).** The star in `gold/marketplace/dw` is shared by
-all runs rather than written per run, so a manifest alone no longer pins what a
-run read. Version 2 adds, for each `dw` table, its Delta table version at the
-time of the run, and the observation watermark (`max(observed_at)` loaded).
-A replay reads the star at those versions. Readers keep accepting v1.
+**Manifest v2.** The star in `gold/marketplace/dw` is shared by all runs rather
+than written per run, so a manifest alone no longer pins what a run read.
+Version 2 adds `dw_versions`: for each `dw` table, its Delta table version as
+the run built and judged it. The pointer therefore also names the last
+certified star, and a run refused by the gate restores the star to it. Readers
+keep accepting v1.
 
 ## 4. Gold: the dimensional model and the serving marts
 
-> **Status.** This section is the Phase 10 design
-> ([plan](archive/PLAN_PHASE10_DIMENSIONAL_MODEL.md)), approved in P0, revised for two
-> sources and the wide Silver tables
-> ([revised plan](archive/PLAN_PHASE10_REVISED.md) §3.4, D0 of
-> [the plan on the refactor](archive/PLAN_PHASE10_ON_REFACTOR.md)), and built in
-> D1–D5. Until then the batch builds the ten marts of 4.9 straight from Silver
-> (`processing/batch/marts.py`), and the mart tables in 4.9 describe what runs
-> today. The column-level definitions live in
+> **Status.** Built. The `dimensions` and `facts` stages merge the 14 star
+> tables into `gold/marketplace/dw/`, and the `marts` stage builds the 12 marts
+> from the star: `processing/batch/star_sightings.py` reads
+> `fact_offer_observation` with its dimensions back into the observation
+> columns, and the mart builders (`processing/batch/marts.py`) run on those
+> (4.9). The registry of all 26 datasets is `domain/datasets.py`. History of
+> the design: [plan](archive/PLAN_PHASE10_DIMENSIONAL_MODEL.md),
+> [revised plan](archive/PLAN_PHASE10_REVISED.md),
+> [plan on the refactor](archive/PLAN_PHASE10_ON_REFACTOR.md).
+> The column-level definitions live in
 > [`model/star-schema.dbml`](model/star-schema.dbml). The star lives only in
 > the lake as Delta tables (4.10);
 > [`model/star-schema.sql`](model/star-schema.sql) is a PostgreSQL-dialect
@@ -176,7 +254,7 @@ Phase 10 puts a Kimball star between Silver and the marts:
 Silver observations ──────┐
 <source>_listing_wide ────┼─► dimensions ─► facts ─► marts (cache.marketplace_*)
 page_context ─────────────┤        (dw/, Delta, lake only)   (run-scoped, Postgres)
-audit crawl tables ───────┘
+lake crawl audit ─────────┘
 ```
 
 Every mart is then a query over facts and dimensions, and a grain, a key or a
@@ -513,7 +591,7 @@ three more that matter for Vietnamese retail prices: `is_double_day_sale`
 (1/1, 2/2 … 12/12, the marketplace sale days), `is_vn_holiday` (a fixed list
 in code, lunar holidays included) and the ISO week.
 
-**`dim_marketplace`** comes from the registered marketplaces in configuration,
+**`dim_marketplace`** comes from the source registry (`domain/sources.py`),
 plus `first_crawled_at` from the first observation. It has two real rows,
 Tiki and Lazada; adding a marketplace is a new row, not a new column.
 
@@ -648,15 +726,15 @@ fact keeps it next to `search_rank`.
   drops a row. The share of `-1` references is itself monitored (4.8).
 - A hash could in principle collide or land on `-1`. The uniqueness check on
   every dimension key (4.8) turns that from a silent merge into a failed run.
-- `date_key` on every marketplace fact is the **UTC** day: the batch runs with
-  `spark.sql.session.timeZone=UTC`, and the existing marts already cut days
-  that way.
+- `date_key` on every marketplace fact is the **business day** (Vietnam date)
+  of `observed_at`, computed by `local_date` in `processing/batch/keys.py`; the
+  Spark session itself runs in UTC. The marts cut days the same way.
 
 ### 4.6 SCD2 rules for `dim_product_listing`
 
 1. Order the observations of one `offer_id` by `observed_at`, then
-   `fetched_at`, then `observation_id` — the same tie-break the marts use
-   (`marketplace_marts._ordered`), so two sightings at the same instant have a
+   `fetched_at`, then `observation_id` — the one ordering in
+   `domain/ordering.py` that the marts and the speed layer also use, so two sightings at the same instant have a
    fixed order. Sightings that share an `observed_at` are reduced to the last
    of them before versions are cut: a version never opens and closes at the
    same instant, and (`offer_id`, `valid_from`) stays unique.
@@ -672,8 +750,10 @@ fact keeps it next to `search_rank`.
    gaps.
 6. A fact row takes the version whose `[valid_from, valid_to)` contains its
    `observed_at` (for daily facts: the day's last sighting).
-7. **Incremental runs** recompute the versions of every `offer_id` that has a
-   new observation, from that offer's *whole* history, then `MERGE` the result.
+7. Today every run rebuilds the versions from all of Silver and `MERGE`s the
+   result (ADR-0007). **Incremental runs**, when added, must recompute the
+   versions of every `offer_id` that has a new observation, from that offer's
+   *whole* history, then `MERGE` the result.
    Recomputing only the new rows would mishandle an observation that arrives
    late, with an `observed_at` older than the current version.
 
@@ -688,10 +768,10 @@ and a uniqueness check enforces it on every run.
 | Fact | Type | Grain | Primary key |
 |---|---|---|---|
 | `fact_offer_observation` | transaction | **one sighting of one offer by the crawler at one instant** (one Silver observation) | `observation_id` |
-| `fact_price_snapshot_daily` | periodic snapshot (sparse) | **one offer, one UTC day, one currency, on which the offer was sighted at least once** | (`date_key`, `offer_key`, `currency`) |
+| `fact_price_snapshot_daily` | periodic snapshot (sparse) | **one offer, one business day, one currency, on which the offer was sighted at least once** | (`date_key`, `offer_key`, `currency`) |
 | `fact_price_change` | transaction, derived | **one sighting whose price differs from the same offer's previous sighting** | `observation_id` |
-| `fact_counter_daily` | periodic snapshot (sparse) | **one offer, one UTC day, one public counter** (`rating_count`, `review_count`, `sold_count`) | (`date_key`, `offer_key`, `counter_name`) |
-| `fact_category_page_daily` | periodic snapshot (sparse) | **one crawled category page, one UTC day, one currency** | (`date_key`, `category_key`, `currency`) |
+| `fact_counter_daily` | periodic snapshot (sparse) | **one offer, one business day, one public counter** (`rating_count`, `review_count`, `sold_count`) | (`date_key`, `offer_key`, `counter_name`) |
+| `fact_category_page_daily` | periodic snapshot (sparse) | **one crawled category page, one business day, one currency** | (`date_key`, `category_key`, `currency`) |
 | `fact_crawl_attempt` | transaction | **one HTTP attempt to fetch one page** (one attempt line of the crawl audit) | `attempt_id` = `xxhash64(crawl_run_id, task_id, attempt_number)` |
 
 **`fact_offer_observation`** is the atomic fact; every price mart can be
@@ -804,40 +884,38 @@ two currencies is a price change with `pct_change` NULL and never a large drop.
 
 ### 4.8 Model checks
 
-Added to the quality gate (`config/quality_rules.py`) alongside the existing
-rules, and stored per run in `audit.marketplace_quality_result` like every
+Part of the quality gate (`domain/quality_rules.py`, `quality-rules.v3`,
+evaluated in `processing/batch/quality.py`), read at the star versions the run
+built, and stored per run in `audit.marketplace_quality_result` like every
 other check.
 
 Mandatory — any failure refuses the run:
 
-- **Referential integrity:** every foreign key of every fact exists in its
-  dimension (the `-1` row included), `page_category_key` and `brand_key`
-  included.
-- **Grain:** the primary key of every fact and dimension is unique.
-- **SCD2:** each `offer_id` has exactly one current version; its versions do
-  not overlap and leave no gap; `version` counts up from 1 without holes.
-- **Reconciliation:** per day, `sum(fact_price_snapshot_daily.observation_count)`
-  equals the number of `fact_offer_observation` rows, and the number of
-  `fact_price_change` rows equals the sum of `price_change_count` in
-  `offer_change_daily`, and `sum(fact_category_page_daily.observation_count)`
-  equals the number of `fact_offer_observation` rows whose
-  `page_category_key` is not `-1`.
-- **Closure:** every category node has a depth-0 row in the bridge, and one row
-  per ancestor on its path.
+- `star_foreign_keys_resolve`: every foreign key of every star table
+  (`datasets.foreign_keys`) exists in its dimension (the `-1` row included),
+  role-playing keys such as `page_category_key` included.
+- `star_surrogate_keys_unique`: the registry key of every star table is unique.
+- `star_listing_versions_consistent`: each offer has exactly one current
+  version in `dim_product_listing`, and each version ends where the next
+  begins.
 
 Advisory — reported, not blocking:
 
-- the share of fact rows pointing at a `-1` member exceeds its threshold;
-- a category node was seen under more than one parent;
-- during the migration only: a mart rebuilt from the facts differs from the
-  mart built the old way from Silver.
+- `star_unknown_member_rate`: the share of `fact_offer_observation` rows whose
+  seller, brand or category is the `-1` member.
+
+The row-count and price reconciliations (`gold_daily_row_count_reconciles`,
+`gold_daily_price_aggregates_reconcile`) compare `offer_price_history_daily`
+with Silver. The design also listed fact-to-fact reconciliations, a bridge
+closure check and a category-parent conflict check; they are not in the gate.
 
 ### 4.9 Serving marts — `cache.marketplace_*`
 
-Ten tables. The lake holds every run; PostgreSQL holds exactly one version,
-the one `current.json` names. Their names and columns do not change in
-Phase 10: dashboards, `ops/*` and the tests keep reading the same tables, and
-only the source behind them moves from Silver to the star.
+Twelve tables (`MARTS` in `domain/datasets.py`). The lake holds every run;
+PostgreSQL holds exactly one version, the one `current.json` names. A mart
+`<name>` in the lake is `cache.marketplace_<name>` in PostgreSQL. Their names
+and columns did not change when the star was added: dashboards,
+`ecomdata.ops` and the tests read the same tables.
 
 | Table | Grain | What it carries |
 |---|---|---|
@@ -881,21 +959,26 @@ that a price is wrong, dishonest or a bargain.
 
 #### Where each mart comes from
 
-| Mart | Built from | Notes |
-|---|---|---|
-| `offer_current` | `dim_product_listing` (current version) + the offer's last `fact_offer_observation` row + `dim_listing_flags`, `dim_marketplace`, `dim_category`, `dim_brand` | `category_path` is the leaf's `full_path`; `brand` is `dim_brand.brand_name` |
-| `seller_current` | `dim_seller` | already holds first/last seen and the count |
-| `offer_price_history_daily` | `fact_price_snapshot_daily` | `first_price`/`last_price` are `open_price`/`close_price` |
-| `offer_change_daily` | `fact_price_change` for the price columns; `fact_offer_observation` (previous sighting per offer) for the rating, counter and availability columns | a price-only fact cannot supply the other three change counts |
-| `offer_freshness` | the offer's last `fact_offer_observation` row, judged at `as_of` | stays a mart: a verdict that depends on `as_of` is not a fact |
-| `category_price_daily` | `fact_offer_observation` × `dim_category` | percentiles over sightings, as today; `__UNKNOWN__` is the `-1` member |
-| `source_coverage_daily` | `fact_offer_observation` + `dim_listing_flags` (`active_status`) + `fact_crawl_attempt` | eligibility calendar unchanged |
-| `crawl_reliability_daily` | `fact_crawl_attempt` | |
-| `counter_delta_daily` | `fact_counter_daily` | |
-| `price_anomaly_daily` | `fact_price_snapshot_daily` | it already read the daily price table; it keeps reading the same numbers |
+The `marts` stage reads `fact_offer_observation` and its dimensions at the run's
+star versions, cut at `as_of`. `star_sightings.py` gives the rows back in the
+observation columns (an attribute held once comes from its dimension, the title
+from the listing version the sighting fell in; a `-1` key reads as NULL), drops
+sponsored rows, and the mart builders in `processing/batch/marts.py` run on
+them. The crawl audit is read from the lake (1.5).
 
-P4 accepts this rebuild only if, on the same `as_of`, every rebuilt mart
-matches the old one row for row; any difference is listed with its reason.
+| Mart | Built from |
+|---|---|
+| `offer_current`, `seller_current`, `offer_price_history_daily`, `offer_change_daily`, `offer_freshness`, `category_price_daily`, `counter_delta_daily` | the star's sightings |
+| `source_coverage_daily` | the star's sightings + lake crawl audit |
+| `crawl_reliability_daily` | lake crawl audit |
+| `price_anomaly_daily`, `discount_credibility_daily` | `offer_price_history_daily` |
+| `discount_daily` | the star's sightings + `discount_credibility_daily` |
+
+The marts do not yet read the daily facts directly: for example
+`offer_price_history_daily` is recomputed from the sightings, not read from
+`fact_price_snapshot_daily`. Silver is still read for one number, the repeated
+`observation_id` count before deduplication, which the quality rule
+`observation_id_unique` needs.
 
 #### The discount marts (ADR-0009)
 
@@ -912,7 +995,7 @@ day, that day excluded: `reference_min_price` (the Omnibus "lowest prior
 price"), `reference_median_price`, `reference_max_list_price` and
 `reference_sample_size` (observed days in the window). The *effective*
 reduction is against `reference_min_price`; `claim_gap_percent` is displayed
-minus effective. Five reasons can fire, each readable from the row:
+minus effective. Six reasons can fire, each readable from the row:
 
 | Reason | Fires when | Needs history |
 |---|---|---|
@@ -921,9 +1004,10 @@ minus effective. Five reasons can fire, each readable from the row:
 | `LIST_PRICE_RAISED` | the list price is above every list price of the window | yes |
 | `CLAIM_EXCEEDS_HISTORY` | the claim gap exceeds `claim_gap_percent` (20 points) | yes |
 | `NOT_BELOW_REFERENCE` | a reduction is shown, yet the price is not below the prior lowest | yes |
+| `STANDING_DISCOUNT` | a reduction is shown, but neither the price nor the list price moved over the whole window; when it fires, `CLAIM_EXCEEDS_HISTORY` and `NOT_BELOW_REFERENCE` do not | yes |
 
 `rule_score` is the capped sum of the reasons' weights
-(`domain/discount_rules.py`); `credibility_status` is `NO_DISCOUNT` (nothing
+(`domain/discount_rules.py`, `discount-rules.v2`); `credibility_status` is `NO_DISCOUNT` (nothing
 shown, nothing contradicting), `SUSPECT` (score ≥ 50), `QUESTIONABLE` (≥ 20),
 `CREDIBLE` (no reason, at least `min_history_days` observed days in the
 window) or `INSUFFICIENT_HISTORY` (no reason, but too little history to
@@ -945,10 +1029,10 @@ the credibility mart).
 
 | Layer | Where | Format and write |
 |---|---|---|
-| Silver | `silver/marketplace/offer_observations_v2/`, `quarantine/`, `<source>_listing_wide/`, `page_context/`, all partitioned by `source_code`, `observed_date` | Delta, written by the `silver` stage: the day partitions of the run's window (its day and the late days before it, `--silver-since`, or `--rebuild`) are replaced whole from all the Bronze of those days; `as_of` never cuts a write (ADR-0007) |
-| Star | `gold/marketplace/dw/<table>/`, outside the run directories | Delta, `MERGE` on the registry key, rebuilt from all of Silver on every run (incremental: plan H2). Judged by the quality gate at the versions the run built; a refused run restores the certified versions. Lake only: never copied to PostgreSQL |
-| Marts | `gold/marketplace/runs/run_id=<run>/marts/<mart>/` | one directory per run, as before |
-| PostgreSQL | schema `cache` (the marts) only | published in one transaction, as before; a serving cache, rebuilt from the lake at any time |
+| Silver | `silver/marketplace/offer_observations_v2/`, `quarantine/`, `<source>_listing_wide/`, `page_context/`, all partitioned by `source_code`, `observed_date` | Delta, written by the `silver` stage: the day partitions of the run's window (its day and the late days before it, `--silver-since`, or `--rebuild`) are replaced whole from all the Bronze/records of those days; `observed_date` is the Vietnam date; `as_of` never cuts a write (ADR-0007) |
+| Star | `gold/marketplace/dw/<table>/`, outside the run directories | Delta, `MERGE` on the registry key, rebuilt from all of Silver on every run, then merged (not yet incremental, ADR-0007). Judged by the quality gate at the versions the run built; a refused run restores the certified versions. Lake only: never copied to PostgreSQL |
+| Marts | `gold/marketplace/runs/run_id=<run>/<mart>/` | Delta (default), one directory per run |
+| PostgreSQL | schema `cache` (the 12 marts), written through `staging`; schema `audit` holds operational state (section 5). There is no `dw` schema | published in one transaction; the `cache` tables can be rebuilt from the lake at any time |
 
 Delta keeps every version of a `dw` table, so a run can be replayed against
 exactly the star it read: manifest v2 records the Delta version of each `dw`
@@ -960,12 +1044,12 @@ the star at those versions (`VERSION AS OF`).
 **Why a star.** The questions are all "a measure, sliced by date, listing,
 seller, category". A star answers each with one join per dimension, BI tools
 model it directly, and every mart becomes a short query over shared, tested
-tables instead of its own pass over Silver. The ten existing marts stay as the
-serving layer; the star is what they are built from.
+tables instead of its own pass over Silver. The 12 marts stay as the serving
+layer; the star is what they are built from.
 
 **Why the category tree is the one snowflake.** Snowflaking for its own sake
-buys nothing here: Parquet's dictionary encoding already makes repeated
-strings nearly free, and the dimensions are rebuilt, not updated in place, so
+buys nothing here: the Parquet files under Delta already make repeated
+strings nearly free through dictionary encoding, and the dimensions are rebuilt, not updated in place, so
 there is no update anomaly to avoid. The Tiki category tree is different: it
 is a ragged hierarchy, 4 to 8 levels deep, which does not fit fixed
 `category_level_1 … N` columns. A node table with a parent key plus a closure
@@ -987,7 +1071,7 @@ grain does not depend on when a version opened.
 load order: a replay or a backfill would number rows differently, and every
 fact would have to look keys up in the dimension before loading. A hash of the
 natural key gives the same key in every run, in any order, which is what the
-pipeline's replayability (section 1.1) already relies on.
+pipeline's replayability (section 1.2) already relies on.
 
 **Why an unknown member instead of `NULL`.** A `NULL` foreign key disappears
 from an inner join without a trace. A `-1` row keeps the fact in every total,
@@ -1007,6 +1091,10 @@ Operational metadata only. No raw body, no cookie, no authorization header,
 no traceback, in any of these tables.
 
 ### 5.1 The crawl
+
+These tables are the operational copy: the frontier and the circuit breaker
+work from them, Grafana charts them. The copy of record of runs and attempts is
+the lake crawl audit (1.5), and that is what the batch reads (ADR-0008).
 
 | Table | Key | Notes |
 |---|---|---|
@@ -1032,15 +1120,20 @@ raw body is in Bronze either way.
 | `marketplace_quality_result` | `(run_id, check_name)` | severity, dataset, `PASS`/`FAIL`/`SKIPPED`, observed value, expectation, rule version, and a small identifiers-only failure sample |
 | `marketplace_cache_version` | singleton | which `run_id` the cache currently holds, when, its dataset counts, the quality rule version and the manifest URI |
 
-`status` is one of `RUNNING`, `GOLD_WRITTEN`, `QUALITY_FAILED`, `SUCCEEDED`,
-`FAILED`. **`QUALITY_FAILED` is deliberately distinct from `FAILED`**: the run
+`status` is a `BatchRunStatus` (`domain/batch_run.py`, ADR-0005):
+`CREATED`, `SILVER_BUILT`, `DIMENSIONS_BUILT`, `FACTS_BUILT`, `GOLD_WRITTEN`,
+`QUALITY_PASSED`, `QUALITY_FAILED`, `PUBLISHED`, `PROMOTED`, `HELD`, `FAILED`.
+The old names `RUNNING` and `SUCCEEDED` are only mapped when old rows are read.
+A `FAILED` run resumes from `last_completed_status`.
+**`QUALITY_FAILED` is deliberately distinct from `FAILED`**: the run
 produced complete, inspectable Gold and was refused, which is a different
 operational situation from a crash. A row is written for every rule on every
 run, refused runs included — a blocked publication with no stored evidence
 cannot be told apart from a crash.
 
 `marketplace_cache_version` is a singleton by constraint, so "which version is
-live" has exactly one answer, and `ops validate` compares it to the pointer.
+live" has exactly one answer, and `python -m ecomdata.ops validate` compares
+it to the pointer.
 
 ### 5.3 The speed layer
 
@@ -1054,7 +1147,8 @@ index rebuild until it was fixed. A check constraint also enforces
 
 Besides the counts, each `SUCCEEDED` row carries the batch's latency
 (`latency_p50_ms`, `latency_p95_ms`, `latency_max_ms`: completion minus each
-applied observation's `produced_at`) and where its time went, in ms on the
+applied observation's `produced_at`; under ELT `produced_at` = `observed_at`
+(1.2), so this is crawl-to-sink latency, not Kafka-send-to-sink) and where its time went, in ms on the
 monotonic clock: `stage_clients_ms` (opening the Kafka, Elasticsearch and
 Redis clients), `stage_collect_ms` (Spark computing the batch, the stateful
 comparison included), `stage_kafka_ms`, `stage_es_ms`, `stage_redis_ms`. All
@@ -1067,10 +1161,10 @@ are nullable: a `FAILED` row and rows from before these columns have none.
 |---|---|---|---|
 | `marketplace-changes-v1` | speed layer | `event_id` | change events |
 | `marketplace-offers-current-v1` | speed layer | `offer_id` | current offer state |
-| `marketplace-source-health-v1` | `ops/es_projector.py` | `marketplace_code` | circuit state, consecutive failures, last success, freshness |
+| `marketplace-source-health-v1` | `es-projector` (`ecomdata.serving.es_projector`) | `marketplace_code` | circuit state, consecutive failures, last success, freshness |
 | `marketplace-crawl-attempts-v1` | projector | `attempt_id` | the attempt audit, joined to the frontier's marketplace |
 | `marketplace-speed-batches-v1` | projector | `query_name:query_id:batch_id` | micro-batch outcomes and durations |
-| `marketplace-dlq-v1` | projector | `dlq_id` | quarantined records, **without `payload_text`** |
+| `marketplace-dlq-v1` | projector | `dlq_id` | `marketplace.observations.v1.dlq` records (1.4), **without `payload_text`** |
 
 Every `_id` is derived from the row's own key, which makes a projection
 idempotent: the projector re-reads an overlap window every pass, and a
@@ -1109,10 +1203,12 @@ duplicating anything: the same event written twice is the same member.
 
 What a backup carries, and why, is in [RUNBOOK.md](RUNBOOK.md). The short
 version for this document: Bronze and Silver whole, the Gold manifests and
-pointer, the Gold run the pointer names, and `pg_dump` of `audit` and `cache`.
-Phase 10 adds the star — `gold/marketplace/dw` and the `dw` schema — to that
-list, since the marts of every later run are built from it. Kafka, Elasticsearch, Redis and the speed checkpoints are **not** backed up —
-they are derived, and they refill from new crawls.
+pointer, the Gold run the pointer names, and `pg_dump` of `audit` and `cache`
+(`ecomdata.ops.backup`). PostgreSQL has no `dw` schema, and the star in
+`gold/marketplace/dw` is not copied: it is rebuilt from Silver by the next run.
+Silver itself can be rebuilt from Bronze. Kafka, Elasticsearch, Redis and the
+speed checkpoints are **not** backed up — they are derived, and they refill
+from new crawls.
 
 ## Publish consistency
 
