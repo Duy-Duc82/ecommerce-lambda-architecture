@@ -1,5 +1,7 @@
 # Chuẩn bị cho Databricks
 
+> Ảnh chụp ngày 25/10/2026; hiện trạng xem `docs/ARCHITECTURE.md`. Từ đó đến nay: định dạng lake mặc định là `delta` (ADR-0007), batch có 7 stage, crawl audit đã nằm trong lake (ADR-0008), image Spark là `4.0.1-r4`.
+
 Ngày 2026-10-25, nhánh `phase-10/star-on-refactor`. Trạng thái: **đánh giá và các đường nối nhỏ đã làm; chưa chạy trên Databricks.**
 
 Tài liệu này chưa biết Databricks sẽ xuất hiện theo dạng nào (gói miễn phí, tài khoản trường, Azure, AWS). Mọi chỗ phụ thuộc vào câu trả lời ghi là **cần xác nhận**. Các phát biểu về hành vi của Databricks là hiểu biết chung, chưa kiểm trên một workspace thật.
@@ -36,7 +38,7 @@ Máy cục bộ                                   Cloud
 crawl-worker -> Bronze/raw + records ------> bucket S3/R2/B2 (profile s3|r2|b2)
 frontier, audit (Postgres)                         |
                                                    v
-export crawl audit -> Bronze/audit (Parquet) -> Databricks job: silver -> marts -> quality  (Delta)
+export crawl audit -> Bronze/audit (Parquet) -> Databricks job: silver -> dimensions -> facts -> marts -> quality  (Delta)
                                                    |
 Postgres cache.*  <-- publish (chạy cục bộ) <------+ Gold (Delta)
 Superset, Kibana, speed (Kafka)                    audit và quality của run: bảng Delta
@@ -46,7 +48,7 @@ Ba chỗ cần xây, theo thứ tự:
 
 1. **Xuất crawl audit ra lake.** Job cục bộ ghi `audit.crawl_request_attempt`, `crawl_run`, `crawl_frontier` vào `Bronze/audit/` dạng Parquet trước mỗi batch. `read_crawl_audit` đọc từ đó khi chạy ở Databricks. Giữ đường JDBC cho môi trường hiện tại.
 2. **Audit, quality và khoá run lưu trong Delta** (adapter mới cho `AuditRepo`, `QualityRepo`). Khoá chạy chồng: `max_concurrent_runs = 1` của Databricks job, thay cho advisory lock của Postgres.
-3. **Publish chạy cục bộ.** Stage `publish` và `promote` đọc Gold từ bucket (Spark cục bộ có jar Delta) rồi ghi `cache.*` vào Postgres cục bộ. Hai stage này đã tách riêng, nên Airflow chỉ cần gọi `silver`, `marts`, `quality` trên Databricks rồi `publish`, `promote` trong Docker.
+3. **Publish chạy cục bộ.** Stage `publish` và `promote` đọc Gold từ bucket (Spark cục bộ có jar Delta) rồi ghi `cache.*` vào Postgres cục bộ. Hai stage này đã tách riêng, nên Airflow chỉ cần gọi `silver`, `dimensions`, `facts`, `marts`, `quality` trên Databricks rồi `publish`, `promote` trong Docker.
 
 Phương án khác, chưa chọn: đưa luôn Postgres lên dịch vụ ngoài (Neon, Supabase, RDS) để một Postgres duy nhất phục vụ mọi nơi. Đơn giản hơn về mã nhưng kéo frontier và audit của crawler ra khỏi máy; cần quyết định riêng.
 
@@ -54,7 +56,7 @@ Phương án khác, chưa chọn: đưa luôn Postgres lên dịch vụ ngoài (
 
 | Việc | Chỗ | Kiểm |
 |---|---|---|
-| `DATA_LAKE_TABLE_FORMAT=parquet\|delta` (mặc định `parquet`, nên không đổi gì) | `settings`, `SparkLakeIO` (`write_silver`, `read_silver`, `write_gold`, `read_gold`) | `tests/unit/processing/test_lake_format.py`, `tests/unit/infra/test_spark_factory.py` |
+| `DATA_LAKE_TABLE_FORMAT=parquet\|delta` (lúc đó mặc định `parquet`; nay mặc định `delta`, ADR-0007) | `settings`, `SparkLakeIO` (`write_silver`, `read_silver`, `write_gold`, `read_gold`) | `tests/unit/processing/test_lake_format.py`, `tests/unit/infra/test_spark_factory.py` |
 | Extension và catalog Delta khi chọn `delta` trên phiên do dự án tạo | `infra/spark.py` (`DELTA_SESSION_CONFIG`) | `test_spark_factory.py` |
 | `SPARK_RUNTIME=databricks`: factory không đặt cấu hình nào, lấy phiên của nền tảng | `infra/spark.py` | `test_spark_factory.py` |
 | Jar `delta-spark` và `delta-storage` 4.0.1 trong image Spark; tag mới `ecommerce/spark-marketplace:4.0.1-r3` | `docker/spark/Dockerfile` | smoke ghi và đọc Delta trong image (mục 5) |

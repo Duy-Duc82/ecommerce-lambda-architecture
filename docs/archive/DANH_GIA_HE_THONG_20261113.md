@@ -1,5 +1,7 @@
 # Đánh giá hệ thống và kế hoạch ổn định hoá (13/11/2026)
 
+> Ảnh chụp ngày 13/11/2026; hiện trạng xem `docs/ARCHITECTURE.md`. Từ đó đến nay: 12 mart (thêm hai mart khuyến mãi của ADR-0009, nên dòng "Bài toán ML" ở mục 2 không còn đúng), 10 ADR, bài toán phân tích chính chuyển sang ADR-0010 (đề xuất).
+
 - **Mục tiêu người dùng đặt ra:** không cần hào nhoáng, nhưng phải chạy được, chạy mượt, đáp ứng yêu cầu đã chốt, và thiết kế có căn cứ.
 - **Căn cứ đối chiếu:** Definition of Done của brief (`docs/archive/ORIGINAL_BRIEF.md` §23), hướng dẫn của giảng viên 24/10 (Airflow, ELT, khối lượng dữ liệu), kế hoạch 03/11 (`docs/archive/PLAN_POLISH_AND_ML.md`), ba lượt chạy thật có bằng chứng (25/10, 31/10, 07/11 trong `docs/evidence/`), CI trên GitHub Actions.
 - **Nhánh của đợt này:** `fix/stabilise-20261113` (trên `chore/repo-cleanup`, PR #19). Mọi sửa đổi đều có test và dẫn về một mục trong nhật ký lỗi 07/11.
@@ -20,7 +22,7 @@ Hệ thống đã đủ về **kiến trúc và tính đúng**: pipeline crawl �
 | Raw lưu trước parse, có checksum/provenance | Đạt | Bronze/raw v2, `raw_sha256`, `raw_uri` trong mọi observation |
 | Silver trace về raw, reparse không trùng | Đạt | luật `observation_id_unique`, drill reparse |
 | Scheduler/retry chạy lại sau restart | Đạt, có điểm yếu | frontier Postgres + lease; worker khởi động lại chờ lease hết hạn 5 phút (31/10 §8.1) |
-| Kafka contract có phiên bản | Đạt | `marketplace-record.v1`, `marketplace-observation.v1`, `marketplace-changes.v1`, DLQ v1 |
+| Kafka contract có phiên bản | Đạt | `marketplace-record.v1`, `marketplace-observation.v1`, `marketplace-change.v1`, DLQ v1 |
 | Speed phát hiện thay đổi, restart từ checkpoint | Đạt | 6.429 micro-batch 31/10, 0 thất bại; p50 8,8 s với trigger 5 s |
 | ES/Redis idempotent | Đạt | id xác định; test 29–38 của sink |
 | Batch: current state, history, freshness, coverage, reliability | Đạt, vượt yêu cầu | star schema 7 dim + 6 fact Delta, 10 mart; MERGE theo cửa sổ ngày |

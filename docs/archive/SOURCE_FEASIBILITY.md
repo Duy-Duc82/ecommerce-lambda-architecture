@@ -1,5 +1,7 @@
 # Source feasibility matrix (Brief §3, P0-01)
 
+> **Đã lỗi thời.** Ảnh chụp ngày 04/10/2026; hiện trạng xem `docs/ARCHITECTURE.md` mục 2. Hiện nay Tiki được crawl qua trang HTML danh mục (`__NEXT_DATA__`), chỉ trang 1, không dùng JSON API `personalish`; Lazada đã được đăng ký làm nguồn nhưng chỉ dùng cho demo; Shopee chỉ qua Affiliate API và chưa làm (ADR-0006).
+
 > **Bản nháp, tổng hợp 2026-10-04, chưa được thầy hướng dẫn duyệt.** Mọi số
 > liệu dưới đây là số đã đo và đã ghi trước đó trong `archive/PROGRESS.md` (§4,
 > §4a, các lượt chạy 2026-07-26, 2026-08-16, 2026-08-17) hoặc trong audit của
