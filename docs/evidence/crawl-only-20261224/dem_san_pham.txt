@@ -1,0 +1,8 @@
+2026-12-19 dòng 115455 sản phẩm 70330
+2026-12-20 dòng 98270 sản phẩm 61741
+2026-12-21 dòng 117877 sản phẩm 69478
+2026-12-22 dòng 121065 sản phẩm 70222
+2026-12-23 dòng 132584 sản phẩm 70239
+2026-12-24 dòng 115163 sản phẩm 63320
+tổng dòng 700414 sản phẩm khác nhau 74083 thấy ở mọi ngày 51448 tệp 23411 bytes records 558217228 số trường cấp một nhiều nhất 51
+raw files 46890 bytes 2749366046

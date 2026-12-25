@@ -1,0 +1,51 @@
+Kiểm chứng uoc_tinh.py: chạy trên Bronze 05-07/12/2026, so với mart marketplace_category_market_daily (../batch-speed-20261206/ket-qua.txt).
+Mart: 05/12 5 đơn vị, 848 dòng; 06/12 2.859, 1.059,5 triệu, 29.774; 07/12 1.390, 1.119,9 triệu, 34.396.
+sản phẩm 73567 lượt quan sát (không quảng cáo) 249242
+
+== luật sales-estimate.v1 của hệ thống
+2026-12-05 {'ESTIMATED': 848, 'units': 5, 'gmv': 431000.0, 'selling': 3, 'NO_SIGNAL': 10600}
+2026-12-06 {'ESTIMATED': 29774, 'units': 2859, 'gmv': 1059478157.3333333, 'selling': 253, 'NO_SIGNAL': 40259, 'UNSTABLE_COUNTER': 65, 'SUSPECT_JUMP': 4}
+2026-12-07 {'ESTIMATED': 34396, 'units': 1390, 'gmv': 1119920241.6666667, 'selling': 402, 'NO_SIGNAL': 20619, 'UNSTABLE_COUNTER': 70, 'SUSPECT_JUMP': 4}
+tổng số bán 4254 GMV triệu 2179.8 sản phẩm có bán 626
+Voucher - Dịch vụ | sp 156 | tỉ lệ ước tính 0.36 | bán 524 | GMV tr 759.8 | HHI 1.00 | [('Microsoft', 1.0)]
+Điện Tử - Điện Lạnh | sp 983 | tỉ lệ ước tính 0.29 | bán 111 | GMV tr 673.9 | HHI 0.51 | [('Samsung', 0.682), ('Sanaky', 0.2), ('Panasonic', 0.053)]
+Bách Hóa Online | sp 4550 | tỉ lệ ước tính 0.56 | bán 2124 | GMV tr 355.8 | HHI 0.89 | [('NESCAFÉ', 0.944), ('Trung Nguyên Legend', 0.011), ('Vinamilk', 0.005)]
+Đồ Chơi - Mẹ & Bé | sp 3923 | tỉ lệ ước tính 0.53 | bán 201 | GMV tr 105.3 | HHI 0.36 | [('Anlene', 0.578), ('NAN', 0.086), ('Vinamilk', 0.079)]
+Nhà Sách Tiki | sp 17202 | tỉ lệ ước tính 0.53 | bán 648 | GMV tr 90.7 | HHI 0.42 | [('Casio', 0.48), ('Double A', 0.429), ('Deli', 0.044)]
+Điện Gia Dụng | sp 3352 | tỉ lệ ước tính 0.37 | bán 25 | GMV tr 59.2 | HHI 0.69 | [('Toshiba', 0.83), ('LocknLock', 0.048), ('Daewoo', 0.038)]
+Thiết Bị Số - Phụ Kiện Số | sp 4178 | tỉ lệ ước tính 0.46 | bán 76 | GMV tr 36.2 | HHI 0.19 | [('Apple', 0.252), ('Sony', 0.248), ('ANKER', 0.202)]
+Làm Đẹp - Sức Khỏe | sp 7179 | tỉ lệ ước tính 0.56 | bán 223 | GMV tr 35.4 | HHI 0.10 | [('Durex', 0.196), ('The Cocoon Original Vietnam', 0.167), ('Orihiro', 0.13)]
+Nhà Cửa - Đời Sống | sp 13065 | tỉ lệ ước tính 0.45 | bán 201 | GMV tr 30.7 | HHI 0.11 | [('N NN VIETNAM In Quality We Different', 0.214), ('KINGROLL MATTRESS R', 0.139), ('Elmich', 0.131)]
+Laptop - Máy Vi Tính - Linh kiện | sp 1806 | tỉ lệ ước tính 0.31 | bán 18 | GMV tr 14.5 | HHI 0.82 | [('Microsoft', 0.902), ('TEAM GROUP', 0.038), ('Alpha Cartridge', 0.033)]
+Chăm sóc nhà cửa | sp 842 | tỉ lệ ước tính 0.63 | bán 34 | GMV tr 7.7 | HHI 0.19 | [('Finish', 0.274), ('Tempo', 0.23), ('Omo', 0.223)]
+Thể Thao - Dã Ngoại | sp 2528 | tỉ lệ ước tính 0.46 | bán 19 | GMV tr 3.0 | HHI 0.26 | [('CLEACCO', 0.289), ('BG', 0.286), ('BN', 0.253)]
+Sản phẩm dịch vụ số | sp 102 | tỉ lệ ước tính 0.73 | bán 13 | GMV tr 2.4 | HHI 0.62 | [('Viettel', 0.745), ('Vcoin', 0.247), ('SohaCoin', 0.008)]
+Thời trang nam | sp 1281 | tỉ lệ ước tính 0.41 | bán 13 | GMV tr 2.1 | HHI 0.30 | [('ĐŨI VIỆT', 0.365), ('Hometex', 0.33), ('MRM Manlywear', 0.239)]
+sản phẩm GMV cao: [('Tủ lạnh Samsung Inverter 208 lít RT20HAR8DBU/SV - HÀNG CHÍNH', 78, 459.6), ('Cà phê Hòa tan NESCAFÉ CAFÉ VIỆT 35 gói Vị Mạnh đặc trưng', 2000, 336.0), ('Phiếu Quà Tặng 5.000.000đ', 28, 140.0), ('TỦ ĐÔNG MINI SANAKY 100 LÍT VH-1599HYK ĐỒNG (R600A) (KÍNH CƯ', 19, 134.9), ('Phiếu Quà Tặng 3.000.000đ', 38, 114.0), ('Phiếu Quà Tặng 2.000.000đ', 52, 104.0), ('Phiếu Quà Tặng 10.000.000đ', 10, 100.0), ('Phiếu Quà Tặng 1.000.000đ', 98, 98.0)]
+sản phẩm bán nhiều: [('Cà phê Hòa tan NESCAFÉ CAFÉ VIỆT 35 gói Vị Mạnh đặc trưng', 2000), ('Phiếu Quà Tặng 500.000đ', 146), ('Combo minna no nihongo Bản Dịch Và Giải Thích Ngữ Pháp - Tiế', 103), ('Thùng 48 Hộp Sữa Anlene Đậm Đặc 4X Hương Vani (12 x 4 x 110 ', 101), ('Phiếu Quà Tặng 1.000.000đ', 98), ('Phân Bón Hữu Cơ Greenhome, Minro, Bao 700g, Sinh Học Giúp Câ', 90)]
+người bán: [('Tiki Trading', 1349.8), ('Trương Thiên Long', 594.5), ('Gia Khang', 56.2), ('ĐIỆN MÁY TẤN TÀI', 47.2), ('Điện Máy Phú Sĩ', 22.8), ('AHABOOKS', 20.0)] | khoảng giá: {'300k-1tr': 241.4, '<100k': 29.5, '100-300k': 480.9, '1-5tr': 508.9, '>=5tr': 919.1}
+
+== so trong cùng biến thể
+2026-12-05 {'ESTIMATED': 845, 'units': 0, 'gmv': 0.0, 'selling': 0, 'NO_SIGNAL': 10603}
+2026-12-06 {'ESTIMATED': 29790, 'units': 2528, 'gmv': 472121581.6666667, 'selling': 209, 'NO_SIGNAL': 40311, 'UNSTABLE_COUNTER': 1}
+2026-12-07 {'ESTIMATED': 34409, 'units': 1134, 'gmv': 886552301.6666667, 'selling': 364, 'NO_SIGNAL': 20679, 'UNSTABLE_COUNTER': 1}
+tổng số bán 3662 GMV triệu 1358.7 sản phẩm có bán 542
+Voucher - Dịch vụ | sp 156 | tỉ lệ ước tính 0.36 | bán 524 | GMV tr 759.8 | HHI 1.00 | [('Microsoft', 1.0)]
+Bách Hóa Online | sp 4550 | tỉ lệ ước tính 0.56 | bán 2123 | GMV tr 355.8 | HHI 0.89 | [('NESCAFÉ', 0.944), ('Trung Nguyên Legend', 0.011), ('Vinamilk', 0.005)]
+Đồ Chơi - Mẹ & Bé | sp 3923 | tỉ lệ ước tính 0.53 | bán 195 | GMV tr 103.4 | HHI 0.37 | [('Anlene', 0.588), ('NAN', 0.088), ('Vinamilk', 0.08)]
+Nhà Sách Tiki | sp 17202 | tỉ lệ ước tính 0.53 | bán 369 | GMV tr 51.2 | HHI 0.45 | [('Double A', 0.481), ('Casio', 0.469), ('Campus', 0.048)]
+Làm Đẹp - Sức Khỏe | sp 7179 | tỉ lệ ước tính 0.56 | bán 173 | GMV tr 28.5 | HHI 0.12 | [('Durex', 0.244), ('The Cocoon Original Vietnam', 0.207), ('Codeage', 0.069)]
+Laptop - Máy Vi Tính - Linh kiện | sp 1806 | tỉ lệ ước tính 0.31 | bán 18 | GMV tr 14.5 | HHI 0.82 | [('Microsoft', 0.902), ('TEAM GROUP', 0.038), ('Alpha Cartridge', 0.033)]
+Điện Gia Dụng | sp 3352 | tỉ lệ ước tính 0.37 | bán 11 | GMV tr 12.0 | HHI 0.15 | [('LocknLock', 0.237), ('Daewoo', 0.19), ('Toshiba', 0.158)]
+Nhà Cửa - Đời Sống | sp 13065 | tỉ lệ ước tính 0.45 | bán 136 | GMV tr 12.0 | HHI 0.17 | [('Minro', 0.27), ('Elmich', 0.23), ('Berdywins', 0.114)]
+Thiết Bị Số - Phụ Kiện Số | sp 4178 | tỉ lệ ước tính 0.46 | bán 47 | GMV tr 9.7 | HHI 0.23 | [('Apple', 0.313), ('Logitech', 0.283), ('Xiaomi', 0.156)]
+Chăm sóc nhà cửa | sp 842 | tỉ lệ ước tính 0.63 | bán 30 | GMV tr 6.3 | HHI 0.20 | [('Tempo', 0.278), ('Omo', 0.269), ('Finish', 0.205)]
+Sản phẩm dịch vụ số | sp 102 | tỉ lệ ước tính 0.73 | bán 13 | GMV tr 2.4 | HHI 0.62 | [('Viettel', 0.745), ('Vcoin', 0.247), ('SohaCoin', 0.008)]
+Ô Tô - Xe Máy - Xe Đạp | sp 2781 | tỉ lệ ước tính 0.35 | bán 10 | GMV tr 1.2 | HHI 0.54 | [('Kirito', 0.702), ('Liqui Moly', 0.19), ('XUDI', 0.109)]
+Điện Tử - Điện Lạnh | sp 983 | tỉ lệ ước tính 0.29 | bán 2 | GMV tr 0.4 | HHI 0.55 | [('ratoff-ars', 0.662), ('Đăng Huấn', 0.338)]
+Thời trang nam | sp 1281 | tỉ lệ ước tính 0.41 | bán 2 | GMV tr 0.4 | HHI 0.74 | [('ĐŨI VIỆT', 0.847), ('Linchido', 0.153)]
+sản phẩm GMV cao: [('Cà phê Hòa tan NESCAFÉ CAFÉ VIỆT 35 gói Vị Mạnh đặc trưng', 2000, 336.0), ('Phiếu Quà Tặng 5.000.000đ', 28, 140.0), ('Phiếu Quà Tặng 3.000.000đ', 38, 114.0), ('Phiếu Quà Tặng 2.000.000đ', 52, 104.0), ('Phiếu Quà Tặng 10.000.000đ', 10, 100.0), ('Phiếu Quà Tặng 1.000.000đ', 98, 98.0), ('Phiếu Quà Tặng 500.000đ', 146, 73.0), ('Phiếu Quà Tặng 4.000.000đ', 16, 64.0)]
+sản phẩm bán nhiều: [('Cà phê Hòa tan NESCAFÉ CAFÉ VIỆT 35 gói Vị Mạnh đặc trưng', 2000), ('Phiếu Quà Tặng 500.000đ', 146), ('Thùng 48 Hộp Sữa Anlene Đậm Đặc 4X Hương Vani (12 x 4 x 110 ', 101), ('Phiếu Quà Tặng 1.000.000đ', 98), ('Phân Bón Hữu Cơ Greenhome, Minro, Bao 700g, Sinh Học Giúp Câ', 90), ('Phiếu Quà Tặng 2.000.000đ', 52)]
+người bán: [('Tiki Trading', 1320.9), ('Trung Nguyên Legend', 3.9), ('Dụng cụ làm vườn Greenhomevn', 3.0), ('vpp chợ lớn', 1.6), ('DTBOOKS', 1.3), ('BẢO NAM ENTERTAINMENT', 1.2)] | khoảng giá: {'300k-1tr': 226.7, '<100k': 25.2, '100-300k': 417.9, '1-5tr': 448.8, '>=5tr': 240.0}
+
+sản phẩm thấy >= 2 lần 72670 có đổi giá (cùng biến thể) 1353 số lần đổi 1620 tăng 569 giảm 1051 đang ghi giảm giá 16169

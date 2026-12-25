@@ -1,0 +1,71 @@
+    do_luc_vn     
+------------------
+ 2026-12-24 22:05
+
+-- theo ngày (giờ Việt Nam) và nguồn
+    ngay    | nguon  | lan_thu | thanh_cong | dong_san_pham | raw_mb_chua_nen | p50_ms | p95_ms 
+------------+--------+---------+------------+---------------+-----------------+--------+--------
+ 2026-12-19 | tiki   |    4009 |       3950 |        114731 |            1843 |   2336 |   3090
+ 2026-12-20 | tiki   |    3351 |       3349 |         98270 |            1574 |   2187 |   3115
+ 2026-12-21 | tiki   |    3991 |       3989 |        117877 |            1876 |   1966 |   3081
+ 2026-12-22 | lazada |      26 |         10 |           400 |              28 |   7790 |  48103
+ 2026-12-22 | tiki   |    4075 |       4074 |        121065 |            1930 |   1910 |   3050
+ 2026-12-23 | lazada |       9 |          9 |           360 |              25 |   6982 |   8902
+ 2026-12-23 | tiki   |    4302 |       4299 |        132591 |            2085 |   1018 |   2976
+ 2026-12-24 | lazada |       8 |          8 |           320 |              20 |   6831 |   8024
+ 2026-12-24 | tiki   |    3721 |       3718 |        115156 |            1818 |   1056 |   3009
+
+-- lỗi theo loại
+ nguon  |    error_kind     | count 
+--------+-------------------+-------
+ lazada | PARSE_ERROR       |    11
+ lazada | STORAGE_ERROR     |     5
+ tiki   | PARSE_ERROR       |    33
+ tiki   | UNKNOWN           |    28
+ tiki   | TRANSIENT_NETWORK |     8
+ tiki   | STORAGE_ERROR     |     1
+
+-- khoảng trống > 30 phút giữa hai lần thử Tiki
+     tu      |     den     | keo_dai  
+-------------+-------------+----------
+ 12-19 13:45 | 12-19 14:15 | 00:30:00
+ 12-19 17:33 | 12-19 18:04 | 00:31:00
+ 12-20 01:20 | 12-20 15:57 | 14:37:00
+ 12-21 01:16 | 12-21 12:15 | 10:59:00
+ 12-22 01:28 | 12-22 11:10 | 09:41:00
+
+-- số trang danh mục khác nhau và lịch lặp lại (SWEEP)
+ nguon  |  tier  | muc_tieu | lan_thanh_cong 
+--------+--------+----------+----------------
+ lazada | SWEEP  |        9 |             27
+ tiki   | ACTIVE |       25 |           2219
+ tiki   | SWEEP  |     3726 |          21160
+
+-- phạm vi thời gian
+ nguon  |            dau             |            cuoi            
+--------+----------------------------+----------------------------
+ lazada | 2026-12-22 11:23:57.838862 | 2026-12-24 20:06:46.049179
+ tiki   | 2026-12-19 13:44:27.963066 | 2026-12-24 20:59:23.534317
+
+-- giãn cách giữa hai lần thử Tiki liên tiếp (giây)
+   n   | nho_nhat | p01  | p50  | duoi_2s 
+-------+----------+------+------+---------
+ 23448 |     0.00 | 0.46 | 2.77 |    6254
+
+-- khoảng cách giữa hai lần thu thành công cùng một trang ACTIVE (phút)
+  n   | p50  | trong_110pct 
+------+------+--------------
+ 2194 | 60.0 |         1966
+
+-- thời gian máy thực sự thu: tổng các khoảng <= 30 phút giữa hai lần thử, chia cho cả đợt
+ gio_ca_dot | gio_co_thu | pct  
+------------+------------+------
+      127.2 |       90.9 | 71.5
+
+-- http status
+   marketplace_id   | http_status | count 
+--------------------+-------------+-------
+ marketplace-lazada |         200 |    43
+ marketplace-tiki   |         200 | 23413
+ marketplace-tiki   |             |    36
+

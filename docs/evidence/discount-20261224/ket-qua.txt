@@ -1,0 +1,32 @@
+ observed_date |  credibility_status  | count | mau_lon_nhat |       luat        
+---------------+----------------------+-------+--------------+-------------------
+ 2026-11-07    | CREDIBLE             |     4 |            3 | discount-rules.v2
+ 2026-11-07    | INSUFFICIENT_HISTORY | 18352 |            2 | discount-rules.v2
+ 2026-11-07    | NO_DISCOUNT          | 53882 |            3 | discount-rules.v2
+ 2026-11-07    | QUESTIONABLE         |   482 |            3 | discount-rules.v2
+ 2026-11-07    | SUSPECT              |    36 |            3 | discount-rules.v2
+ 2026-11-14    | CREDIBLE             |   265 |            4 | discount-rules.v2
+ 2026-11-14    | INSUFFICIENT_HISTORY | 10928 |            2 | discount-rules.v2
+ 2026-11-14    | NO_DISCOUNT          | 53895 |            4 | discount-rules.v2
+ 2026-11-14    | QUESTIONABLE         |  4747 |            4 | discount-rules.v2
+ 2026-11-14    | SUSPECT              |  3763 |            4 | discount-rules.v2
+ 2026-12-05    | INSUFFICIENT_HISTORY |  1209 |            2 | discount-rules.v2
+ 2026-12-05    | NO_DISCOUNT          | 10212 |            2 | discount-rules.v2
+ 2026-12-05    | QUESTIONABLE         |    27 |            2 | discount-rules.v2
+ 2026-12-06    | CREDIBLE             |     9 |            3 | discount-rules.v2
+ 2026-12-06    | INSUFFICIENT_HISTORY | 14995 |            2 | discount-rules.v2
+ 2026-12-06    | NO_DISCOUNT          | 54056 |            3 | discount-rules.v2
+ 2026-12-06    | QUESTIONABLE         |   757 |            3 | discount-rules.v2
+ 2026-12-06    | SUSPECT              |   285 |            3 | discount-rules.v2
+ 2026-12-07    | CREDIBLE             |   343 |            4 | discount-rules.v2
+ 2026-12-07    | INSUFFICIENT_HISTORY |  2062 |            2 | discount-rules.v2
+ 2026-12-07    | NO_DISCOUNT          | 42626 |            4 | discount-rules.v2
+ 2026-12-07    | QUESTIONABLE         |  6238 |            4 | discount-rules.v2
+ 2026-12-07    | SUSPECT              |  3820 |            4 | discount-rules.v2
+ 2026-12-13    | CREDIBLE             |   266 |            4 | discount-rules.v2
+ 2026-12-13    | INSUFFICIENT_HISTORY |  2095 |            2 | discount-rules.v2
+ 2026-12-13    | NO_DISCOUNT          | 11298 |            4 | discount-rules.v2
+ 2026-12-13    | QUESTIONABLE         |   824 |            4 | discount-rules.v2
+ 2026-12-13    | SUSPECT              |   513 |            4 | discount-rules.v2
+(28 rows)
+

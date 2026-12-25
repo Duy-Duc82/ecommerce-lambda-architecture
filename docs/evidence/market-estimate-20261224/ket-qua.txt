@@ -1,0 +1,55 @@
+sản phẩm 71618 lượt quan sát (không quảng cáo) 625536
+
+== luật sales-estimate.v1 của hệ thống
+2026-12-19 {'ESTIMATED': 16160, 'units': 4877, 'gmv': 1667511294.055944, 'selling': 82, 'NO_SIGNAL': 52474, 'UNSTABLE_COUNTER': 58, 'SUSPECT_JUMP': 2}
+2026-12-20 {'ESTIMATED': 37141, 'units': 2502, 'gmv': 2822600636.5151515, 'selling': 411, 'NO_SIGNAL': 22979, 'UNSTABLE_COUNTER': 113, 'SUSPECT_JUMP': 7}
+2026-12-21 {'ESTIMATED': 40835, 'units': 2886, 'gmv': 2442033384.2296915, 'selling': 334, 'NO_SIGNAL': 26759, 'UNSTABLE_COUNTER': 109, 'SUSPECT_JUMP': 4}
+2026-12-22 {'ESTIMATED': 41491, 'units': 8055, 'gmv': 3663628386.5775714, 'selling': 748, 'UNSTABLE_COUNTER': 129, 'NO_SIGNAL': 26854, 'SUSPECT_JUMP': 6}
+2026-12-23 {'ESTIMATED': 41562, 'units': 4300, 'gmv': 3088724805.3115587, 'selling': 508, 'UNSTABLE_COUNTER': 122, 'NO_SIGNAL': 26811, 'SUSPECT_JUMP': 7}
+2026-12-24 {'ESTIMATED': 37438, 'units': 3592, 'gmv': 2150811943.5072465, 'selling': 495, 'UNSTABLE_COUNTER': 172, 'NO_SIGNAL': 24024, 'SUSPECT_JUMP': 3}
+tổng số bán 26212 GMV triệu 15835.3 sản phẩm có bán 1946
+Voucher - Dịch vụ | sp 162 | tỉ lệ ước tính 0.46 | bán 7851 | GMV tr 11479.3 | HHI 1.00 | [('Microsoft', 1.0)]
+Đồ Chơi - Mẹ & Bé | sp 4024 | tỉ lệ ước tính 0.56 | bán 2378 | GMV tr 1032.3 | HHI 0.34 | [('Anlene', 0.519), ('Friso', 0.2), ('GrowPlus', 0.158)]
+Làm Đẹp - Sức Khỏe | sp 6722 | tỉ lệ ước tính 0.57 | bán 8181 | GMV tr 870.9 | HHI 0.21 | [('Acnes', 0.311), ('Durex', 0.311), ('The Cocoon Original Vietnam', 0.09)]
+Bách Hóa Online | sp 4798 | tỉ lệ ước tính 0.65 | bán 1900 | GMV tr 499.0 | HHI 0.18 | [('Yomost', 0.35), ('NESCAFÉ', 0.215), ("Pam's ", 0.054)]
+Nhà Cửa - Đời Sống | sp 11942 | tỉ lệ ước tính 0.52 | bán 1374 | GMV tr 449.8 | HHI 0.26 | [('Everon', 0.477), ('MINIIN', 0.113), ('Elmich', 0.081)]
+Nhà Sách Tiki | sp 17976 | tỉ lệ ước tính 0.60 | bán 2920 | GMV tr 379.1 | HHI 0.29 | [('Casio', 0.466), ('Deli', 0.203), ('First News', 0.162)]
+Điện Tử - Điện Lạnh | sp 965 | tỉ lệ ước tính 0.36 | bán 60 | GMV tr 269.0 | HHI 0.79 | [('Samsung', 0.884), ('Sanaky', 0.079), ('Thuận Dung', 0.02)]
+Laptop - Máy Vi Tính - Linh kiện | sp 1837 | tỉ lệ ước tính 0.38 | bán 85 | GMV tr 208.2 | HHI 0.31 | [('Canon', 0.473), ('Apple', 0.262), ('Microsoft', 0.125)]
+Thiết Bị Số - Phụ Kiện Số | sp 4309 | tỉ lệ ước tính 0.58 | bán 496 | GMV tr 179.5 | HHI 0.21 | [('ANKER', 0.414), ('Logitech', 0.138), ('Sony', 0.121)]
+Điện Thoại - Máy Tính Bảng | sp 69 | tỉ lệ ước tính 0.37 | bán 8 | GMV tr 174.2 | HHI 0.93 | [('Apple', 0.961), ('Samsung', 0.037), ('Uniden', 0.001)]
+Điện Gia Dụng | sp 3479 | tỉ lệ ước tính 0.44 | bán 123 | GMV tr 92.5 | HHI 0.23 | [('Elmich', 0.411), ('LocknLock', 0.19), ('Philips', 0.1)]
+Thể Thao - Dã Ngoại | sp 2193 | tỉ lệ ước tính 0.58 | bán 229 | GMV tr 80.0 | HHI 0.76 | [('BG', 0.872), ('LABRADA', 0.031), ('TP Tiến Phát SMART', 0.02)]
+Chăm sóc nhà cửa | sp 757 | tỉ lệ ước tính 0.69 | bán 369 | GMV tr 74.0 | HHI 0.40 | [('Finish', 0.593), ('Omo', 0.209), ('Hando', 0.075)]
+Balo và Vali | sp 501 | tỉ lệ ước tính 0.65 | bán 32 | GMV tr 11.8 | HHI 0.52 | [('KingSun', 0.658), ('SUZIN', 0.285), ('Lucky', 0.032)]
+sản phẩm GMV cao: [('Phiếu Quà Tặng 5.000.000đ', 446, 2230.0), ('Phiếu Quà Tặng 3.000.000đ', 711, 2133.0), ('Phiếu Quà Tặng 1.000.000đ', 1745, 1745.0), ('Phiếu Quà Tặng 2.000.000đ', 830, 1660.0), ('Phiếu Quà Tặng 500.000đ', 1934, 967.0), ('Phiếu Quà Tặng 10.000.000đ', 91, 910.0), ('Phiếu Quà Tặng 4.000.000đ', 218, 872.0), ('Phiếu Quà Tặng 1.500.000đ', 302, 453.0)]
+sản phẩm bán nhiều: [('Sữa rửa mặt vitamin làm sáng da, mờ sẹo thâm dạng kem Acnes ', 2000), ('Phiếu Quà Tặng 500.000đ', 1934), ('Phiếu Quà Tặng 1.000.000đ', 1745), ('Phim Thấm Dầu Acnes Oil Remover Film 50 Tờ', 1170), ('Phiếu Quà Tặng 2.000.000đ', 830), ('Phiếu Quà Tặng 3.000.000đ', 711)]
+người bán: [('Tiki Trading', 14680.1), ('Trương Thiên Long', 238.6), ('Thế Giới Nệm', 214.3), ('BG Việt Nam Official Store', 69.5), ('Phương Đông Books', 55.8), ('Gia Dụng Trí Vũ', 49.1)] | khoảng giá: {'<100k': 558.3, '100-300k': 1260.5, '300k-1tr': 2895.6, '1-5tr': 7499.9, '>=5tr': 3621.1}
+
+== so trong cùng biến thể
+2026-12-19 {'ESTIMATED': 16169, 'units': 3742, 'gmv': 1547680334.965035, 'selling': 58, 'NO_SIGNAL': 52525}
+2026-12-20 {'ESTIMATED': 37190, 'units': 2019, 'gmv': 2254905678.333333, 'selling': 371, 'NO_SIGNAL': 23049, 'UNSTABLE_COUNTER': 1}
+2026-12-21 {'ESTIMATED': 40897, 'units': 2187, 'gmv': 2280472658.8935575, 'selling': 278, 'NO_SIGNAL': 26809, 'UNSTABLE_COUNTER': 1}
+2026-12-22 {'ESTIMATED': 41537, 'units': 7548, 'gmv': 3582273050.5717235, 'selling': 696, 'NO_SIGNAL': 26942, 'UNSTABLE_COUNTER': 1}
+2026-12-23 {'ESTIMATED': 41629, 'units': 3679, 'gmv': 2955231697.6448913, 'selling': 448, 'NO_SIGNAL': 26872, 'UNSTABLE_COUNTER': 1}
+2026-12-24 {'ESTIMATED': 37497, 'units': 2815, 'gmv': 1991189043.84058, 'selling': 412, 'NO_SIGNAL': 24139, 'UNSTABLE_COUNTER': 1}
+tổng số bán 21990 GMV triệu 14611.8 sản phẩm có bán 1676
+Voucher - Dịch vụ | sp 162 | tỉ lệ ước tính 0.46 | bán 7851 | GMV tr 11479.3 | HHI 1.00 | [('Microsoft', 1.0)]
+Đồ Chơi - Mẹ & Bé | sp 4024 | tỉ lệ ước tính 0.56 | bán 2172 | GMV tr 1015.7 | HHI 0.35 | [('Anlene', 0.527), ('Friso', 0.203), ('GrowPlus', 0.16)]
+Làm Đẹp - Sức Khỏe | sp 6722 | tỉ lệ ước tính 0.57 | bán 7503 | GMV tr 807.2 | HHI 0.24 | [('Acnes', 0.336), ('Durex', 0.335), ('The Cocoon Original Vietnam', 0.097)]
+Bách Hóa Online | sp 4798 | tỉ lệ ước tính 0.65 | bán 1759 | GMV tr 470.7 | HHI 0.20 | [('Yomost', 0.371), ('NESCAFÉ', 0.228), ('Olivoilà', 0.055)]
+Nhà Sách Tiki | sp 17976 | tỉ lệ ước tính 0.60 | bán 1699 | GMV tr 220.5 | HHI 0.22 | [('Casio', 0.43), ('Deli', 0.135), ('Double A', 0.104)]
+Điện Thoại - Máy Tính Bảng | sp 69 | tỉ lệ ước tính 0.37 | bán 5 | GMV tr 167.5 | HHI 1.00 | [('Apple', 1.0)]
+Laptop - Máy Vi Tính - Linh kiện | sp 1837 | tỉ lệ ước tính 0.38 | bán 80 | GMV tr 143.7 | HHI 0.51 | [('Canon', 0.686), ('Microsoft', 0.181), ('LG', 0.066)]
+Nhà Cửa - Đời Sống | sp 11942 | tỉ lệ ước tính 0.52 | bán 308 | GMV tr 98.4 | HHI 0.27 | [('LocknLock', 0.385), ('Elmich', 0.331), ('Sunhouse', 0.098)]
+Thiết Bị Số - Phụ Kiện Số | sp 4309 | tỉ lệ ước tính 0.59 | bán 183 | GMV tr 71.2 | HHI 0.23 | [('ANKER', 0.412), ('Logitech', 0.201), ('UGREEN', 0.086)]
+Điện Gia Dụng | sp 3479 | tỉ lệ ước tính 0.44 | bán 92 | GMV tr 66.3 | HHI 0.16 | [('LocknLock', 0.265), ('Elmich', 0.216), ('Philips', 0.139)]
+Chăm sóc nhà cửa | sp 757 | tỉ lệ ước tính 0.69 | bán 191 | GMV tr 30.9 | HHI 0.29 | [('Omo', 0.501), ('Finish', 0.188), ('STORM', 0.032)]
+Điện Tử - Điện Lạnh | sp 965 | tỉ lệ ước tính 0.37 | bán 13 | GMV tr 10.7 | HHI 0.57 | [('Samsung', 0.698), ('Thuận Dung', 0.281), ('Đăng Huấn', 0.012)]
+Balo và Vali | sp 501 | tỉ lệ ước tính 0.65 | bán 13 | GMV tr 7.8 | HHI 1.00 | [('KingSun', 1.0)]
+Thể Thao - Dã Ngoại | sp 2193 | tỉ lệ ước tính 0.58 | bán 21 | GMV tr 6.7 | HHI 0.22 | [('LABRADA', 0.372), ('TP Tiến Phát SMART', 0.219), ('Đại Nam Sport', 0.125)]
+sản phẩm GMV cao: [('Phiếu Quà Tặng 5.000.000đ', 446, 2230.0), ('Phiếu Quà Tặng 3.000.000đ', 711, 2133.0), ('Phiếu Quà Tặng 1.000.000đ', 1745, 1745.0), ('Phiếu Quà Tặng 2.000.000đ', 830, 1660.0), ('Phiếu Quà Tặng 500.000đ', 1934, 967.0), ('Phiếu Quà Tặng 10.000.000đ', 91, 910.0), ('Phiếu Quà Tặng 4.000.000đ', 218, 872.0), ('Phiếu Quà Tặng 1.500.000đ', 302, 453.0)]
+sản phẩm bán nhiều: [('Sữa rửa mặt vitamin làm sáng da, mờ sẹo thâm dạng kem Acnes ', 2000), ('Phiếu Quà Tặng 500.000đ', 1934), ('Phiếu Quà Tặng 1.000.000đ', 1745), ('Phim Thấm Dầu Acnes Oil Remover Film 50 Tờ', 1170), ('Phiếu Quà Tặng 2.000.000đ', 830), ('Phiếu Quà Tặng 3.000.000đ', 711)]
+người bán: [('Tiki Trading', 14431.2), ('Trung Nguyên Legend', 14.2), ('KingSun Vali', 7.8), ('Nhà sách Fahasa', 7.4), ('Đất Cà Phê', 4.6), ('AM MART', 4.5)] | khoảng giá: {'<100k': 401.4, '100-300k': 934.5, '300k-1tr': 2805.4, '>=5tr': 3314.9, '1-5tr': 7155.4}
+
+sản phẩm thấy >= 2 lần 70461 có đổi giá (cùng biến thể) 4669 số lần đổi 7468 tăng 2377 giảm 5091 đang ghi giảm giá 18371

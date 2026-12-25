@@ -1,0 +1,142 @@
+-- lượt chạy
+      run_id       |  status  | quality_status | silver_rows | gold_rows |          started_at           |         completed_at          
+-------------------+----------+----------------+-------------+-----------+-------------------------------+-------------------------------
+ mp-20261224T1400Z | PROMOTED | PASS           |     1281571 |   6844687 | 2026-12-24 14:40:07.785876+00 | 2026-12-24 15:57:17.704648+00
+(1 row)
+
+-- theo ngày
+ observed_date | listed |  est  | selling | units |  gmv   
+---------------+--------+-------+---------+-------+--------
+ 2026-12-19    |  69909 | 22603 |     115 |  4845 | 1654.4
+ 2026-12-20    |  60240 | 37145 |     411 |  2502 | 2822.6
+ 2026-12-21    |  67707 | 40841 |     334 |  2886 | 2442.0
+ 2026-12-22    |  68480 | 41492 |     748 |  8055 | 3663.6
+ 2026-12-23    |  68502 | 41564 |     508 |  4300 | 3088.7
+ 2026-12-24    |  61637 | 37439 |     495 |  3592 | 2150.8
+(6 rows)
+
+-- tổng
+  sp   | sp_ban | units |   gmv   
+-------+--------+-------+---------
+ 72770 |   1963 | 26180 | 15822.2
+(1 row)
+
+-- theo ngành
+              nganh               |  sp   | ti_le | units |   gmv   
+----------------------------------+-------+-------+-------+---------
+ Voucher - Dịch vụ                |   162 | 0.460 |  7851 | 11479.3
+ Đồ Chơi - Mẹ & Bé                |  4026 | 0.571 |  2380 |  1032.4
+ Làm Đẹp - Sức Khỏe               |  6976 | 0.589 |  8180 |   870.7
+ Bách Hóa Online                  |  4802 | 0.673 |  1905 |   499.9
+ Nhà Cửa - Đời Sống               | 12366 | 0.531 |  1228 |   429.4
+ Nhà Sách Tiki                    | 17986 | 0.618 |  3017 |   383.8
+ Điện Tử - Điện Lạnh              |   970 | 0.375 |    61 |   269.1
+ Laptop - Máy Vi Tính - Linh kiện |  1837 | 0.393 |    85 |   208.2
+ Thiết Bị Số - Phụ Kiện Số        |  4310 | 0.605 |   498 |   179.8
+ Điện Thoại - Máy Tính Bảng       |    69 | 0.375 |     8 |   174.2
+ Điện Gia Dụng                    |  3479 | 0.451 |   123 |    92.5
+ Thể Thao - Dã Ngoại              |  2281 | 0.590 |   233 |    80.7
+ Chăm sóc nhà cửa                 |   757 | 0.698 |   369 |    74.0
+ Balo và Vali                     |   501 | 0.660 |    32 |    11.8
+(14 rows)
+
+-- thương hiệu dẫn đầu mỗi ngành
+         category_l1_name         |  brand  |  gmv  | r 
+----------------------------------+---------+-------+---
+ Bách Hóa Online                  | Yomost  | 174.8 | 1
+ Bách Hóa Online                  | NESCAFÉ | 107.3 | 2
+ Điện Thoại - Máy Tính Bảng       | Apple   | 167.5 | 1
+ Điện Tử - Điện Lạnh              | Samsung | 237.8 | 1
+ Đồ Chơi - Mẹ & Bé                | Anlene  | 535.4 | 1
+ Đồ Chơi - Mẹ & Bé                | Friso   | 206.5 | 2
+ Làm Đẹp - Sức Khỏe               | Acnes   | 271.0 | 1
+ Làm Đẹp - Sức Khỏe               | Durex   | 270.9 | 2
+ Laptop - Máy Vi Tính - Linh kiện | Canon   |  98.6 | 1
+ Laptop - Máy Vi Tính - Linh kiện | Apple   |  54.6 | 2
+ Nhà Cửa - Đời Sống               | Everon  | 214.3 | 1
+ Thể Thao - Dã Ngoại              | BG      |  69.5 | 1
+ Thiết Bị Số - Phụ Kiện Số        | ANKER   |  74.0 | 1
+(13 rows)
+
+-- người bán
+        seller_name         |   gmv   
+----------------------------+---------
+ Tiki Trading               | 14682.7
+ Gia Khang                  |   243.4
+ Thế Giới Nệm               |   214.3
+ BG Việt Nam Official Store |    69.5
+(4 rows)
+
+-- sản phẩm bán nhiều
+                             left                             |  category_l1_name  |  u   |  gmv   
+--------------------------------------------------------------+--------------------+------+--------
+ Sữa rửa mặt vitamin làm sáng da, mờ sẹo thâm dạng kem Acnes  | Làm Đẹp - Sức Khỏe | 2000 |  123.3
+ Phiếu Quà Tặng 500.000đ                                      | Voucher - Dịch vụ  | 1934 |  967.0
+ Phiếu Quà Tặng 1.000.000đ                                    | Voucher - Dịch vụ  | 1745 | 1745.0
+ Phim Thấm Dầu Acnes Oil Remover Film 50 Tờ                   | Làm Đẹp - Sức Khỏe | 1170 |   65.5
+ Phiếu Quà Tặng 2.000.000đ                                    | Voucher - Dịch vụ  |  830 | 1660.0
+ Phiếu Quà Tặng 3.000.000đ                                    | Voucher - Dịch vụ  |  711 | 2133.0
+ Sữa rửa mặt kiểm soát nhờn ngăn ngừa mụn dạng gel Acnes Oil  | Làm Đẹp - Sức Khỏe |  622 |   38.6
+ Bao cao su Durex Kingtex 12 bao                              | Làm Đẹp - Sức Khỏe |  521 |   75.0
+ Sữa Bột Anlene Hương Vanilla (Hộp Giấy 440g)                 | Đồ Chơi - Mẹ & Bé  |  481 |  104.4
+ Thùng 48 Hộp Sữa Chua Lên Men Tự Nhiên Yomost Vị Dâu (170ml/ | Bách Hóa Online    |  480 |  169.9
+(10 rows)
+
+-- ngày-ngành (gmv)
+-- khuyến mãi
+ observed_date |  credibility_status  | count | mau 
+---------------+----------------------+-------+-----
+ 2026-12-19    | CREDIBLE             |    38 |   4
+ 2026-12-19    | INSUFFICIENT_HISTORY | 14051 |   2
+ 2026-12-19    | NO_DISCOUNT          | 53854 |   4
+ 2026-12-19    | QUESTIONABLE         |  1552 |   4
+ 2026-12-19    | SUSPECT              |   414 |   4
+ 2026-12-20    | CREDIBLE             |    96 |   5
+ 2026-12-20    | INSUFFICIENT_HISTORY |  2759 |   2
+ 2026-12-20    | NO_DISCOUNT          | 46028 |   5
+ 2026-12-20    | QUESTIONABLE         |  9016 |   5
+ 2026-12-20    | SUSPECT              |  2341 |   5
+ 2026-12-21    | CREDIBLE             |   120 |   6
+ 2026-12-21    | INSUFFICIENT_HISTORY |  1058 |   2
+ 2026-12-21    | NO_DISCOUNT          | 51943 |   6
+ 2026-12-21    | QUESTIONABLE         | 11666 |   6
+ 2026-12-21    | SUSPECT              |  2920 |   6
+ 2026-12-22    | CREDIBLE             |    82 |   6
+ 2026-12-22    | INSUFFICIENT_HISTORY |   556 |   2
+ 2026-12-22    | NO_DISCOUNT          | 52322 |   7
+ 2026-12-22    | QUESTIONABLE         | 12288 |   7
+ 2026-12-22    | SUSPECT              |  3232 |   7
+ 2026-12-23    | CREDIBLE             |   159 |   8
+ 2026-12-23    | INSUFFICIENT_HISTORY |   356 |   2
+ 2026-12-23    | NO_DISCOUNT          | 52243 |   8
+ 2026-12-23    | QUESTIONABLE         | 12383 |   8
+ 2026-12-23    | SUSPECT              |  3361 |   8
+ 2026-12-24    | CREDIBLE             |  1746 |   9
+ 2026-12-24    | INSUFFICIENT_HISTORY |   354 |   2
+ 2026-12-24    | NO_DISCOUNT          | 45176 |   9
+ 2026-12-24    | QUESTIONABLE         | 10535 |   9
+ 2026-12-24    | SUSPECT              |  3826 |   9
+(30 rows)
+
+-- luật chất lượng của lượt
+                    Table "audit.marketplace_quality_result"
+       Column        |           Type           | Collation | Nullable | Default 
+---------------------+--------------------------+-----------+----------+---------
+ run_id              | character varying(64)    |           | not null | 
+ check_name          | character varying(64)    |           | not null | 
+ severity            | character varying(16)    |           | not null | 
+ dataset_name        | character varying(64)    |           | not null | 
+ status              | character varying(8)     |           | not null | 
+ observed_value      | double precision         |           |          | 
+ expectation         | text                     |           | not null | 
+ rule_version        | character varying(64)    |           | not null | 
+ failure_sample_json | text                     |           |          | 
+ checked_at          | timestamp with time zone |           | not null | 
+Indexes:
+    "marketplace_quality_result_pkey" PRIMARY KEY, btree (run_id, check_name)
+    "ix_marketplace_quality_result_checked_at" btree (checked_at DESC)
+Check constraints:
+    "marketplace_quality_result_failure_sample_json_check" CHECK (failure_sample_json IS NULL OR length(failure_sample_json) <= 4000)
+    "marketplace_quality_result_severity_check" CHECK (severity::text = ANY (ARRAY['MANDATORY'::character varying, 'ADVISORY'::character varying]::text[]))
+    "marketplace_quality_result_status_check" CHECK (status::text = ANY (ARRAY['PASS'::character varying, 'FAIL'::character varying, 'SKIPPED'::character varying]::text[]))
+
